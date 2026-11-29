@@ -48,12 +48,93 @@ const documentUpload = multer({
     }
 });
 
-if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+const ALLOWED_CLOUDINARY_FOLDERS = new Set([
+    'lifelink_medical_docs',
+    'lifelink_medication_photos',
+    'lifelink_avatars'
+]);
+
+function isCloudinaryConfigured() {
+    return Boolean(
+        process.env.CLOUDINARY_CLOUD_NAME
+        && process.env.CLOUDINARY_API_KEY
+        && process.env.CLOUDINARY_API_SECRET
+    );
+}
+
+if (isCloudinaryConfigured()) {
     cloudinary.config({
         cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
         api_key: process.env.CLOUDINARY_API_KEY,
         api_secret: process.env.CLOUDINARY_API_SECRET
     });
+}
+
+function resolveCloudinaryFolder(userId, rawFolder) {
+    const safeSubfolder = ALLOWED_CLOUDINARY_FOLDERS.has(rawFolder)
+        ? rawFolder
+        : 'lifelink_medical_docs';
+    return `lifelink/patient_${userId}/${safeSubfolder}`;
+}
+
+async function uploadImageToCloudinary(imageData, userId, rawFolder) {
+    const folder = resolveCloudinaryFolder(userId, rawFolder);
+    const result = await cloudinary.uploader.upload(imageData, {
+        folder,
+        resource_type: 'image',
+        transformation: [{ quality: 'auto:good', fetch_format: 'auto' }]
+    });
+    return { url: result.secure_url, publicId: result.public_id };
+}
+
+/**
+ * Automatically uploads any remaining data:image/* entries to Cloudinary when configured,
+ * keeping PostgreSQL rows compact and fast.
+ */
+async function resolveAndMigrateProfileImages(items, userId, folderName) {
+    const clean = sanitizeImageDataArray(items);
+    if (!isCloudinaryConfigured() || clean.length === 0) {
+        return clean;
+    }
+
+    const resolved = [];
+    for (const item of clean) {
+        if (item.startsWith('data:image/')) {
+            try {
+                const uploaded = await uploadImageToCloudinary(item, userId, folderName);
+                resolved.push(uploaded.url);
+            } catch (err) {
+                console.warn(`[Cloudinary Migration Warning] Falling back for ${folderName}:`, err.message);
+                resolved.push(item);
+            }
+        } else {
+            resolved.push(item);
+        }
+    }
+    return resolved;
+}
+
+function extractCloudinaryPublicId(url) {
+    if (typeof url !== 'string' || !url.includes('res.cloudinary.com')) return null;
+    const match = url.match(/\/upload\/(?:v\d+\/)?(.+)\.[a-zA-Z0-9]+$/);
+    return match ? match[1] : null;
+}
+
+function cleanupRemovedCloudinaryImages(previousItems, nextItems) {
+    if (!isCloudinaryConfigured() || !Array.isArray(previousItems) || previousItems.length === 0) {
+        return;
+    }
+    const nextSet = new Set(Array.isArray(nextItems) ? nextItems : []);
+    for (const prevUrl of previousItems) {
+        if (!nextSet.has(prevUrl)) {
+            const publicId = extractCloudinaryPublicId(prevUrl);
+            if (publicId) {
+                cloudinary.uploader.destroy(publicId, { resource_type: 'image' }).catch((err) => {
+                    console.warn(`[Cloudinary Cleanup Warning] Failed to delete ${publicId}:`, err.message);
+                });
+            }
+        }
+    }
 }
 
 function verifyTotpCode(token, secret) {
@@ -102,11 +183,33 @@ if (process.env.SMTP_HOST) {
 }
 
 
+function resolveJwtSecret() {
+    const envSecret = (process.env.JWT_SECRET || '').trim();
+    if (envSecret) return envSecret;
+
+    if (process.env.NODE_ENV === 'production') {
+        console.error('FATAL: JWT_SECRET environment variable must be set in production.');
+        process.exit(1);
+    }
+
+    // Generate an ephemeral random secret in development so no static fallback string exists in code
+    console.warn('[Security Warning] JWT_SECRET not set in .env; using an ephemeral random secret for this session.');
+    return crypto.randomBytes(48).toString('hex');
+}
+
+function safeSecretEquals(provided, expected) {
+    if (!expected || typeof provided !== 'string') return false;
+    const a = Buffer.from(provided.trim(), 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
 const app = express();
 const PORT = process.env.PORT || 3001;
-const JWT_SECRET = process.env.JWT_SECRET || 'lifelink-super-secret-key-change-this-in-production';
-const DOCTOR_VERIFICATION_CODE = process.env.DOCTOR_VERIFICATION_CODE || 'LIFELINK-DOCTOR-2026';
-const ADMIN_REVIEW_KEY = process.env.ADMIN_REVIEW_KEY || 'lifelink-admin-review-key';
+const JWT_SECRET = resolveJwtSecret();
+const DOCTOR_VERIFICATION_CODE = (process.env.DOCTOR_VERIFICATION_CODE || '').trim();
+const ADMIN_REVIEW_KEY = (process.env.ADMIN_REVIEW_KEY || '').trim();
 const allowedOrigins = new Set(
     [
         'http://localhost:5173',
@@ -509,9 +612,13 @@ async function checkDoctorAuth(req, res, next) {
 }
 
 function checkAdminReviewKey(req, res, next) {
-    const providedKey = req.headers['x-admin-key'] || req.body.adminKey;
+    if (!ADMIN_REVIEW_KEY) {
+        return res.status(503).send({ message: 'Admin review key is not configured on this server.' });
+    }
 
-    if (providedKey !== ADMIN_REVIEW_KEY) {
+    const providedKey = req.headers['x-admin-key'] || req.body?.adminKey;
+
+    if (!safeSecretEquals(providedKey, ADMIN_REVIEW_KEY)) {
         return res.status(401).send({ message: 'Valid admin review key required.' });
     }
 
@@ -1875,7 +1982,7 @@ app.post('/api/doctors/register', async (req, res) => {
         });
     }
 
-    const isVerified = verificationCode && verificationCode === DOCTOR_VERIFICATION_CODE;
+    const isVerified = safeSecretEquals(verificationCode, DOCTOR_VERIFICATION_CODE);
     const passwordHash = bcrypt.hashSync(password, 10);
 
     await db.prepare(`
@@ -1909,32 +2016,32 @@ app.post('/api/doctors/register', async (req, res) => {
     });
 });
 
-app.post('/api/upload-image', (req, res) => {
+app.post('/api/upload-image', checkPatientAuth, async (req, res) => {
     const { image, folder } = req.body;
 
-    if (!image || typeof image !== 'string') {
-        return res.status(400).send({ message: 'No image data string provided.' });
+    if (!image || typeof image !== 'string' || !image.startsWith('data:image/')) {
+        return res.status(400).send({ message: 'A valid base64 image data URL (data:image/...) is required.' });
     }
 
-    if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
-        cloudinary.uploader.upload(image, {
-            folder: folder || 'lifelink_medical_docs',
-            resource_type: 'auto'
-        }, (error, result) => {
-            if (error) {
-                console.error('Cloudinary Upload Error:', error);
-                return res.status(500).send({ message: `Cloudinary upload failed: ${error.message}` });
-            }
-
-            res.send({ url: result.secure_url, provider: 'cloudinary' });
-        });
-    } else {
-        res.send({
-            url: image,
-            provider: 'local_base64',
-            note: 'Cloudinary environment keys not set. Returned image data string directly.'
-        });
+    if (image.length > 10_000_000) {
+        return res.status(413).send({ message: 'Image exceeds maximum allowed size (approx. 7 MB).' });
     }
+
+    if (isCloudinaryConfigured()) {
+        try {
+            const uploaded = await uploadImageToCloudinary(image, req.userId, folder);
+            return res.send({ url: uploaded.url, publicId: uploaded.publicId, provider: 'cloudinary' });
+        } catch (error) {
+            console.error('Cloudinary Upload Error:', error);
+            return res.status(500).send({ message: `Cloudinary upload failed: ${error.message}` });
+        }
+    }
+
+    return res.send({
+        url: image,
+        provider: 'local_base64',
+        note: 'Cloudinary environment keys not set. Returned image data string directly.'
+    });
 });
 
 app.post('/api/doctors/login', async (req, res) => {
@@ -2251,12 +2358,27 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
         } = req.body;
 
         const db = getDb();
-        const existingProfile = await db.prepare('SELECT id FROM profiles WHERE user_id = ?').get(req.userId);
+        const existingProfile = await db.prepare(
+            'SELECT id, document_images, medication_images FROM profiles WHERE user_id = ?'
+        ).get(req.userId);
+        const previousDocImages = parseArray(existingProfile?.document_images);
+        const previousMedImages = parseArray(existingProfile?.medication_images);
+
         const safeDocumentLinks = normalizeDocumentLinks(
             typeof documentLinks === 'string' ? documentLinks : (medicalFiles || '')
         );
-        const safeDocumentImages = serializeArray(sanitizeImageDataArray(documentImages));
-        const safeMedicationImages = serializeArray(sanitizeImageDataArray(medicationImages));
+        const resolvedDocImages = await resolveAndMigrateProfileImages(
+            documentImages,
+            req.userId,
+            'lifelink_medical_docs'
+        );
+        const resolvedMedImages = await resolveAndMigrateProfileImages(
+            medicationImages,
+            req.userId,
+            'lifelink_medication_photos'
+        );
+        const safeDocumentImages = serializeArray(resolvedDocImages);
+        const safeMedicationImages = serializeArray(resolvedMedImages);
         const safeFullName = sanitizeOptionalText(fullName, 120);
         const safeDateOfBirth = sanitizeOptionalText(dateOfBirth, 24);
         const safeBloodGroup = sanitizeOptionalText(bloodGroup, 12);
@@ -2343,7 +2465,14 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
             );
         }
 
-        res.send({ message: 'Health profile saved successfully!' });
+        cleanupRemovedCloudinaryImages(previousDocImages, resolvedDocImages);
+        cleanupRemovedCloudinaryImages(previousMedImages, resolvedMedImages);
+
+        res.send({
+            message: 'Health profile saved successfully!',
+            documentImages: resolvedDocImages,
+            medicationImages: resolvedMedImages
+        });
     } catch (error) {
         console.error('DATABASE ERROR:', error.message);
         res.status(500).send({ message: `Database Error: ${error.message}` });

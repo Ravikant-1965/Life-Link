@@ -122,16 +122,19 @@ export function EditProfilePage({ user, token, logout }) {
 
     const [uploadingImages, setUploadingImages] = useState(false);
 
-    const uploadSingleFile = async (dataUrl) => {
+    const uploadSingleFile = async (dataUrl, folder) => {
         try {
             const response = await api.post('/api/upload-image', {
                 image: dataUrl,
-                folder: 'lifelink_medical_docs'
+                folder
             }, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             return response.data.url;
-        } catch (_err) {
+        } catch (err) {
+            if (err.response?.status === 401 || err.response?.status === 413) {
+                throw err;
+            }
             return dataUrl;
         }
     };
@@ -139,12 +142,24 @@ export function EditProfilePage({ user, token, logout }) {
     const handleDocumentUpload = async (event, type) => {
         if (!event.target.files?.length) return;
 
+        const maxBytes = 7 * 1024 * 1024;
+        const selectedFiles = Array.from(event.target.files);
+        const oversized = selectedFiles.find((file) => file.size > maxBytes);
+        if (oversized) {
+            setError(`"${oversized.name}" exceeds the 7 MB image limit. Please choose a smaller image.`);
+            event.target.value = '';
+            return;
+        }
+
+        const targetFolder = type === 'documents' ? 'lifelink_medical_docs' : 'lifelink_medication_photos';
         setUploadingImages(true);
         setError('');
 
         try {
-            const dataUrls = await readFilesAsDataUrls(event.target.files);
-            const uploadedUrls = await Promise.all(dataUrls.map((url) => uploadSingleFile(url)));
+            const dataUrls = await readFilesAsDataUrls(selectedFiles);
+            const uploadedUrls = await Promise.all(
+                dataUrls.map((url) => uploadSingleFile(url, targetFolder))
+            );
 
             if (type === 'documents') {
                 setDocumentImages((current) => [...current, ...uploadedUrls]);
@@ -153,8 +168,13 @@ export function EditProfilePage({ user, token, logout }) {
             }
 
             event.target.value = '';
-        } catch (_error) {
-            setError('One of the selected images could not be uploaded. Please try again.');
+        } catch (uploadErr) {
+            if (uploadErr.response?.status === 401) {
+                logout();
+                navigate('/login');
+                return;
+            }
+            setError(uploadErr.response?.data?.message || 'One of the selected images could not be uploaded. Please try again.');
         } finally {
             setUploadingImages(false);
         }
@@ -206,9 +226,17 @@ export function EditProfilePage({ user, token, logout }) {
         }
 
         try {
-            await api.post('/api/profile', profileData, {
+            const saveRes = await api.post('/api/profile', profileData, {
                 headers: { Authorization: `Bearer ${token}` }
             });
+
+            if (Array.isArray(saveRes.data?.documentImages) || Array.isArray(saveRes.data?.medicationImages)) {
+                saveEmergencyCardOffline({
+                    ...profileData,
+                    documentImages: saveRes.data.documentImages ?? profileData.documentImages,
+                    medicationImages: saveRes.data.medicationImages ?? profileData.medicationImages
+                }, user);
+            }
 
             setSuccess('Health profile saved and synchronized with cloud successfully!');
             window.scrollTo({ top: 0, behavior: 'smooth' });
