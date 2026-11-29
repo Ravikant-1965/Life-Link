@@ -229,36 +229,43 @@ async def chat_rag(req: ChatRequest):
     """
     Complete RAG Chat: retrieves matching document chunks and synthesizes answer with citations.
     """
-    chunks = vector_store.search_chunks(
-        query=req.query,
-        health_id=req.health_id,
-        top_k=req.top_k,
-        category=req.category,
-        min_similarity=req.min_similarity or 0.0
-    )
+    from rag import current_health_id
+    token = current_health_id.set(req.health_id or "")
+    try:
+        chunks = vector_store.search_chunks(
+            query=req.query,
+            health_id=req.health_id,
+            top_k=req.top_k,
+            category=req.category,
+            min_similarity=req.min_similarity or 0.0
+        )
 
-    response = await generate_rag_answer(
-        query=req.query,
-        retrieved_chunks=chunks,
-        patient_profile=req.patient_profile,
-        patient_name=req.patient_name,
-        history=req.history
-    )
+        response = await generate_rag_answer(
+            query=req.query,
+            retrieved_chunks=chunks,
+            patient_profile=req.patient_profile,
+            patient_name=req.patient_name,
+            history=req.history
+        )
 
-    return {
-        "query": req.query,
-        "health_id": req.health_id,
-        "answer": response["answer"],
-        "sources": response["sources"],
-        "engine": response["engine"],
-        "grounded": response["grounded"]
-    }
+        return {
+            "query": req.query,
+            "health_id": req.health_id,
+            "answer": response["answer"],
+            "sources": response["sources"],
+            "engine": response["engine"],
+            "grounded": response["grounded"]
+        }
+    finally:
+        current_health_id.reset(token)
 
 @app.post("/chat/stream")
 async def chat_rag_stream(req: ChatRequest):
     """
     Real-time streaming RAG Chat using Server-Sent Events (SSE).
     """
+    from rag import current_health_id
+
     chunks = vector_store.search_chunks(
         query=req.query,
         health_id=req.health_id,
@@ -267,14 +274,22 @@ async def chat_rag_stream(req: ChatRequest):
         min_similarity=req.min_similarity or 0.0
     )
 
+    async def scoped_stream():
+        token = current_health_id.set(req.health_id or "")
+        try:
+            async for item in stream_rag_answer(
+                query=req.query,
+                retrieved_chunks=chunks,
+                patient_profile=req.patient_profile,
+                patient_name=req.patient_name,
+                history=req.history
+            ):
+                yield item
+        finally:
+            current_health_id.reset(token)
+
     return StreamingResponse(
-        stream_rag_answer(
-            query=req.query,
-            retrieved_chunks=chunks,
-            patient_profile=req.patient_profile,
-            patient_name=req.patient_name,
-            history=req.history
-        ),
+        scoped_stream(),
         media_type="text/event-stream"
     )
 

@@ -202,6 +202,31 @@ async function initDatabase() {
         )
     `);
 
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_threads (
+            id          TEXT PRIMARY KEY,
+            user_id     INTEGER NOT NULL,
+            title       TEXT NOT NULL DEFAULT 'New Health Inquiry',
+            created_at  TEXT DEFAULT (datetime('now')),
+            updated_at  TEXT DEFAULT (datetime('now')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    `);
+
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id            TEXT NOT NULL,
+            role               TEXT NOT NULL,
+            content            TEXT NOT NULL,
+            referenced_records TEXT DEFAULT '[]',
+            sources            TEXT DEFAULT '[]',
+            engine             TEXT DEFAULT '',
+            created_at         TEXT DEFAULT (datetime('now')),
+            FOREIGN KEY (chat_id) REFERENCES chat_threads(id) ON DELETE CASCADE
+        )
+    `);
+
     console.log('All local SQLite database tables are ready!');
     return db;
 }

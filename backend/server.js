@@ -657,7 +657,7 @@ app.post('/api/visitors/increment', async (_req, res) => {
 // RAG MEDICAL CHATBOT & NEWS ENDPOINTS
 // ==========================================
 
-function generateMedicalRagResponse(query, user, profile, referenced) {
+function generateMedicalRagResponse(query, user, profile, referenced, patientDocs = []) {
     const q = query.toLowerCase();
     const name = user?.name || 'Patient';
     const blood = profile?.blood_group || 'Not recorded';
@@ -665,7 +665,10 @@ function generateMedicalRagResponse(query, user, profile, referenced) {
     const meds = profile?.current_medications || 'None recorded';
     const conditions = profile?.chronic_conditions || 'None recorded';
     const surgeries = profile?.previous_surgeries || 'None recorded';
-    const docCount = (profile?.document_images?.length || 0) + (profile?.medical_file_links?.length || 0);
+    const docImagesCount = profile?.document_images?.length || 0;
+    const medImagesCount = profile?.medication_images?.length || 0;
+    const cloudDocsCount = Array.isArray(patientDocs) ? patientDocs.length : 0;
+    const totalDocsCount = cloudDocsCount + docImagesCount + (profile?.medical_file_links?.length || 0);
 
     if (q.includes('allergy') || q.includes('allergies') || q.includes('allergic')) {
         return `Based on your encrypted health records, your documented allergies are: ${allergies}.\n\n` +
@@ -676,7 +679,7 @@ function generateMedicalRagResponse(query, user, profile, referenced) {
     if (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescription') || q.includes('pill')) {
         return `Cross-referencing your medical vector profile:\n\n` +
             `• Current Medications on File: ${meds}\n` +
-            `• Documented Prescriptions/Photos: ${profile?.medication_images?.length || 0} medication photo(s) attached.\n\n` +
+            `• Documented Prescriptions/Photos: ${medImagesCount} medication photo(s) attached.\n\n` +
             `Clinical Guidance: Always adhere strictly to prescribed dosages. Never stop or combine medications without consulting your primary doctor. In an emergency, first responders can view your uploaded medication packaging to verify active dosages.`;
     }
 
@@ -687,14 +690,28 @@ function generateMedicalRagResponse(query, user, profile, referenced) {
             `In critical trauma situations, verified emergency doctors crossmatch your ${blood} blood type against hospital blood bank inventory to initiate rapid transfusion protocols.`;
     }
 
-    if (q.includes('summar') || q.includes('overview') || q.includes('record') || q.includes('report') || q.includes('history')) {
-        return `Here is your personal emergency medical vector summary for ${name} (${user?.health_id}):\n\n` +
+    if (/(document|scan|pdf|upload|file)/i.test(q)) {
+        if (cloudDocsCount > 0 || docImagesCount > 0 || medImagesCount > 0) {
+            const docList = cloudDocsCount > 0
+                ? patientDocs.map((d, i) => `${i + 1}. ${d.file_name} (${d.category || 'Document'})`).join('\n')
+                : 'No PDF documents uploaded yet.';
+            return `Here are the medical documents currently stored on your Life-Link account (${user?.health_id}):\n\n` +
+                `Uploaded PDF/Clinical Documents (${cloudDocsCount}):\n${docList}\n\n` +
+                `• Attached Document Images: ${docImagesCount}\n` +
+                `• Attached Medication Photos: ${medImagesCount}`;
+        }
+        return `You currently do not have any uploaded medical documents, PDFs, or report scans stored on your Life-Link account (${user?.health_id}).\n\n` +
+            `You can upload your lab reports, prescriptions, or discharge summaries via the attachment icon or Health Data modal at any time.`;
+    }
+
+    if (/(summar|overview|record|report|history|medical data|health data|profile)/i.test(q)) {
+        return `Here is your personal emergency medical profile summary for ${name} (${user?.health_id}):\n\n` +
             `1. Blood Group: ${blood}\n` +
             `2. Critical Allergies: ${allergies}\n` +
             `3. Active Medications: ${meds}\n` +
             `4. Chronic Conditions: ${conditions}\n` +
             `5. Previous Surgeries: ${surgeries}\n` +
-            `6. Stored Medical Files/Scans: ${docCount} document(s) & photos securely stored.\n` +
+            `6. Stored Medical Files/Scans: ${totalDocsCount} document(s) & photos securely stored.\n` +
             `7. Emergency Contact: ${profile?.emergency_contact_name ? `${profile.emergency_contact_name} (${profile.emergency_contact_phone || 'No phone'})` : 'Not configured'}\n\n` +
             `Verified emergency doctors can access this exact profile via your emergency QR code or Health ID.`;
     }
@@ -787,13 +804,13 @@ app.get('/api/news', (_req, res) => {
     res.send({ articles: newsArticles });
 });
 
-function getRelevantReferencedRecords(query = '', profile = {}) {
+function getRelevantReferencedRecords(query = '', profile = {}, patientDocs = []) {
     if (!profile) return [];
     const q = query.toLowerCase();
     const relevant = [];
 
-    // General queries asking to review, inspect, or summarize the user's records
-    const isProfileQuery = /(my|my own|check|review|summarize|show|list)\s+(profile|record|history|health|data|detail|card|info|chart|file)/i.test(q)
+    // General queries asking to review, inspect, or summarize the user's records/data/documents
+    const isProfileQuery = /\b(my|own|check|review|summarize|show|list|have)\b.*\b(profile|record|records|history|health|data|datas|detail|details|card|info|chart|file|files|document|documents)\b/i.test(q)
         || /(emergency summary|first responder|about me|who am i)/i.test(q);
 
     // Blood group
@@ -822,14 +839,108 @@ function getRelevantReferencedRecords(query = '', profile = {}) {
     }
 
     // Document & medication images/files
-    if (profile.document_images?.length && /(scan|document|pdf|lab result|report image|x-ray|mri)/i.test(q)) {
+    if (Array.isArray(patientDocs) && patientDocs.length > 0 && (isProfileQuery || /(scan|document|pdf|lab result|report|file)/i.test(q))) {
+        relevant.push(`${patientDocs.length} Uploaded Cloud Document(s)`);
+    }
+    if (profile.document_images?.length && (isProfileQuery || /(scan|document|pdf|lab result|report image|x-ray|mri)/i.test(q))) {
         relevant.push(`${profile.document_images.length} Document Image(s)`);
     }
-    if (profile.medication_images?.length && /(medication photo|prescription photo|pill photo)/i.test(q)) {
+    if (profile.medication_images?.length && (isProfileQuery || /(medication photo|prescription photo|pill photo)/i.test(q))) {
         relevant.push(`${profile.medication_images.length} Medication Photo(s)`);
     }
 
     return relevant;
+}
+
+const DIRECT_GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+
+/**
+ * Shared prompt & history builder for direct Node LLM fallbacks (Gemini and Groq).
+ */
+function buildDirectChatContext(message, messages, user, profile, patientDocs = []) {
+    const docsSummary = Array.isArray(patientDocs) && patientDocs.length > 0
+        ? patientDocs.map((d) => `${d.file_name} (${d.category || 'Document'}, ${d.page_count || 1} page(s))`).join('; ')
+        : 'None uploaded';
+
+    const systemPrompt =
+        `You are Life Link AI, an empathetic, intelligent clinical records assistant.\n` +
+        `Speaking with ${user?.name || 'Patient'} (Health ID: ${user?.health_id || 'Unknown'}).\n` +
+        `Live Patient Profile:\n` +
+        `- Blood Group: ${profile?.blood_group || 'Not recorded'}\n` +
+        `- Allergies: ${profile?.allergies || 'None documented'}\n` +
+        `- Chronic Conditions: ${profile?.chronic_conditions || 'None documented'}\n` +
+        `- Current Medications: ${profile?.current_medications || 'None recorded'}\n` +
+        `- Previous Surgeries: ${profile?.previous_surgeries || 'None recorded'}\n` +
+        `- Uploaded PDF/Cloud Documents: ${docsSummary}\n` +
+        `- Document Images Attached: ${profile?.document_images?.length || 0}, Medication Photos Attached: ${profile?.medication_images?.length || 0}\n\n` +
+        `Guidelines:\n` +
+        `1. Answer the user's question directly and helpfully.\n` +
+        `2. DO NOT recite or list the patient's personal records unless the user asks about their health data, documents, medications, or history, or when evaluating medication/allergy safety.\n` +
+        `3. Medical Disclaimer: Only include a brief medical disclaimer if discussing clinical symptoms, medical advice, or treatments. Never include a medical disclaimer for technical, greeting, or non-medical questions. Do not use emojis.\n` +
+        `4. STRICT FORMATTING: NEVER use double asterisks (**) or single asterisks (*) anywhere. Write all text, headings, and disclaimers in clean plain text only.\n` +
+        `5. LIVE PROFILE AS SOURCE OF TRUTH: The profile and uploaded documents listed above represent the live up-to-date state. If records were recently removed or updated, this live state overrides any earlier statements in the conversation history.`;
+
+    const contents = [];
+    if (Array.isArray(messages)) {
+        const recent = messages.slice(-6);
+        for (const m of recent) {
+            const role = m.role === 'user' || m.role === 'patient' ? 'user' : 'model';
+            const text = (m.text || m.content || m.message || '').trim();
+            if (text) {
+                if (contents.length && contents[contents.length - 1].role === role) {
+                    contents[contents.length - 1].parts[0].text += `\n${text}`;
+                } else {
+                    contents.push({ role, parts: [{ text }] });
+                }
+            }
+        }
+    }
+
+    // Gemini multiturn requires starting with a user turn
+    while (contents.length && contents[0].role === 'model') {
+        contents.shift();
+    }
+
+    if (contents.length && contents[contents.length - 1].role === 'user') {
+        contents[contents.length - 1].parts[0].text += `\n${message.trim()}`;
+    } else {
+        contents.push({ role: 'user', parts: [{ text: message.trim() }] });
+    }
+
+    const openAiMessages = [
+        { role: 'system', content: systemPrompt },
+        ...contents.map((c) => ({
+            role: c.role === 'user' ? 'user' : 'assistant',
+            content: c.parts[0].text
+        }))
+    ];
+
+    return { systemPrompt, contents, openAiMessages };
+}
+
+/**
+ * Optional Groq OpenAI-compatible fallback when GROQ_API_KEY is configured.
+ */
+async function callGroqChat(openAiMessages, streamMode = false) {
+    const groqKey = process.env.GROQ_API_KEY;
+    if (!groqKey) return null;
+
+    const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    return fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+            model,
+            messages: openAiMessages,
+            temperature: 0.3,
+            max_tokens: 800,
+            stream: streamMode
+        }),
+        signal: AbortSignal.timeout(20000)
+    });
 }
 
 app.post('/api/chat', checkPatientAuth, async (req, res) => {
@@ -843,9 +954,13 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
         const user = await db.prepare('SELECT id, name, health_id FROM users WHERE id = ?').get(req.userId);
         const rawProfile = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(req.userId);
         const profile = formatProfile(rawProfile);
+        const patientDocs = await db.prepare(
+            'SELECT file_name, category, page_count, uploaded_at FROM patient_documents WHERE user_id = ? ORDER BY id DESC'
+        ).all(req.userId).catch(() => []);
 
         // Only reference personal health records when query is relevant to medical history/profile
-        const referencedRecords = getRelevantReferencedRecords(message, profile);
+        const referencedRecords = getRelevantReferencedRecords(message, profile, patientDocs);
+        const { systemPrompt, contents, openAiMessages } = buildDirectChatContext(message, messages, user, profile, patientDocs);
 
         // ==========================================
         // 1. STREAMING MODE (Server-Sent Events)
@@ -859,7 +974,7 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
             // Send initial referenced records event
             res.write(`data: ${JSON.stringify({ type: 'referencedRecords', referencedRecords })}\n\n`);
 
-            // 1.A Try Python RAG microservice streaming endpoint
+            // 1.A Try Python RAG microservice streaming endpoint (local / sidecar)
             try {
                 const pythonStreamRes = await fetch('http://127.0.0.1:8000/chat/stream', {
                     method: 'POST',
@@ -885,54 +1000,79 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
                         res.write(chunk);
                     }
                     return res.end();
+                } else {
+                    console.warn(`[Chat 1.A] Python RAG stream returned HTTP ${pythonStreamRes.status}`);
                 }
-            } catch (_pyStreamErr) {
-                // Python microservice offline or error, fall through to direct Gemini stream
+            } catch (pyStreamErr) {
+                console.warn('[Chat 1.A] Python RAG service unavailable:', pyStreamErr.message);
             }
 
             // 1.B Direct Gemini Flash Lite Streaming Fallback
             if (process.env.GEMINI_API_KEY) {
-                try {
-                    const systemPrompt = `You are Life Link AI, an empathetic, intelligent clinical records assistant.\nSpeaking with ${user?.name || 'Patient'}.\nGuidelines:\n1. Answer the user's question directly and helpfully.\n2. DO NOT recite or list the patient's personal records (Blood Group: ${profile?.blood_group || 'Not recorded'}, Allergies: ${profile?.allergies || 'None documented'}, Medications: ${profile?.current_medications || 'None recorded'}) unless the user specifically asks about their personal health data or when evaluating medication/allergy safety.\n3. Medical Disclaimer: Only include a brief medical disclaimer if discussing clinical symptoms, medical advice, or treatments. Never include a medical disclaimer for technical, greeting, or non-medical questions. Do not use emojis.\n4. STRICT FORMATTING: NEVER use double asterisks (**) or single asterisks (*) anywhere. Do not enclose words or headings in asterisks. Write all text, headings, and disclaimers in clean plain text only.\n5. LIVE PROFILE AS SOURCE OF TRUTH: The provided patient profile represents the live up-to-date state. If records were recently removed or updated, the live profile overrides any earlier statements in the conversation history.`;
+                for (const model of DIRECT_GEMINI_MODELS) {
+                    try {
+                        const geminiStreamRes = await fetch(
+                            `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${process.env.GEMINI_API_KEY}`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                                    contents,
+                                    generationConfig: { temperature: 0.3, maxOutputTokens: 800 }
+                                }),
+                                signal: AbortSignal.timeout(30000)
+                            }
+                        );
 
-                    const contents = [];
-                    if (Array.isArray(messages)) {
-                        const recent = messages.slice(-6);
-                        for (const m of recent) {
-                            const role = m.role === 'user' || m.role === 'patient' ? 'user' : 'model';
-                            const text = (m.text || m.content || m.message || '').trim();
-                            if (text) {
-                                if (contents.length && contents[contents.length - 1].role === role) {
-                                    contents[contents.length - 1].parts[0].text += `\n${text}`;
-                                } else {
-                                    contents.push({ role, parts: [{ text }] });
+                        if (geminiStreamRes.ok && geminiStreamRes.body) {
+                            res.write(`data: ${JSON.stringify({ type: 'metadata', sources: [], engine: `google-${model}-direct`, grounded: false })}\n\n`);
+                            const reader = geminiStreamRes.body.getReader();
+                            const decoder = new TextDecoder();
+                            let buffer = '';
+                            while (true) {
+                                const { done, value } = await reader.read();
+                                if (done) break;
+                                buffer += decoder.decode(value, { stream: true });
+                                const lines = buffer.split('\n');
+                                buffer = lines.pop() || '';
+                                for (const line of lines) {
+                                    if (line.startsWith('data: ')) {
+                                        const raw = line.slice(6).trim();
+                                        if (raw) {
+                                            try {
+                                                const parsed = JSON.parse(raw);
+                                                const txt = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+                                                if (txt) {
+                                                    res.write(`data: ${JSON.stringify({ type: 'token', text: txt })}\n\n`);
+                                                }
+                                            } catch (_) {}
+                                        }
+                                    }
                                 }
                             }
+                            res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+                            return res.end();
+                        } else {
+                            const errTxt = await geminiStreamRes.text().catch(() => '');
+                            console.warn(`[Chat 1.B] Gemini model ${model} returned HTTP ${geminiStreamRes.status}: ${errTxt.slice(0, 200)}`);
                         }
+                    } catch (gStreamErr) {
+                        console.warn(`[Chat 1.B] Gemini model ${model} stream error:`, gStreamErr.message);
                     }
-                    if (contents.length && contents[contents.length - 1].role === 'user') {
-                        contents[contents.length - 1].parts[0].text += `\n${message.trim()}`;
-                    } else {
-                        contents.push({ role: 'user', parts: [{ text: message.trim() }] });
-                    }
+                }
+            } else {
+                console.warn('[Chat 1.B] GEMINI_API_KEY is not configured in environment.');
+            }
 
-                    const geminiStreamRes = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:streamGenerateContent?alt=sse&key=${process.env.GEMINI_API_KEY}`,
-                        {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                systemInstruction: { parts: [{ text: systemPrompt }] },
-                                contents,
-                                generationConfig: { temperature: 0.3, maxOutputTokens: 800 }
-                            }),
-                            signal: AbortSignal.timeout(30000)
-                        }
-                    );
-
-                    if (geminiStreamRes.ok && geminiStreamRes.body) {
-                        res.write(`data: ${JSON.stringify({ type: 'metadata', sources: [], engine: 'google-gemini-flash-lite-direct', grounded: false })}\n\n`);
-                        const reader = geminiStreamRes.body.getReader();
+            // 1.B2 Optional Groq Streaming Fallback (when GROQ_API_KEY is configured)
+            if (process.env.GROQ_API_KEY) {
+                try {
+                    const groqRes = await callGroqChat(openAiMessages, true);
+                    if (groqRes && groqRes.ok && groqRes.body) {
+                        const modelName = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+                        res.write(`data: ${JSON.stringify({ type: 'metadata', sources: [], engine: `groq-${modelName}`, grounded: false })}\n\n`);
+                        const reader = groqRes.body.getReader();
                         const decoder = new TextDecoder();
                         let buffer = '';
                         while (true) {
@@ -944,28 +1084,31 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
                             for (const line of lines) {
                                 if (line.startsWith('data: ')) {
                                     const raw = line.slice(6).trim();
-                                    if (raw) {
-                                        try {
-                                            const parsed = JSON.parse(raw);
-                                            const txt = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-                                            if (txt) {
-                                                res.write(`data: ${JSON.stringify({ type: 'token', text: txt })}\n\n`);
-                                            }
-                                        } catch (_) {}
-                                    }
+                                    if (!raw || raw === '[DONE]') continue;
+                                    try {
+                                        const parsed = JSON.parse(raw);
+                                        const txt = parsed?.choices?.[0]?.delta?.content;
+                                        if (txt) {
+                                            res.write(`data: ${JSON.stringify({ type: 'token', text: txt })}\n\n`);
+                                        }
+                                    } catch (_) {}
                                 }
                             }
                         }
                         res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
                         return res.end();
+                    } else if (groqRes) {
+                        const errTxt = await groqRes.text().catch(() => '');
+                        console.warn(`[Chat 1.B2] Groq returned HTTP ${groqRes.status}: ${errTxt.slice(0, 200)}`);
                     }
-                } catch (_gStreamErr) {
-                    // Fall back to local streamed response
+                } catch (groqErr) {
+                    console.warn('[Chat 1.B2] Groq stream error:', groqErr.message);
                 }
             }
 
             // 1.C Local Streaming Fallback
-            const localFallback = generateMedicalRagResponse(message, user, profile, referencedRecords);
+            console.warn('[Chat 1.C] All LLM providers unavailable; returning fallback-local response');
+            const localFallback = generateMedicalRagResponse(message, user, profile, referencedRecords, patientDocs);
             res.write(`data: ${JSON.stringify({ type: 'metadata', sources: [], engine: 'fallback-local', grounded: false })}\n\n`);
             const words = localFallback.split(' ');
             for (let i = 0; i < words.length; i++) {
@@ -1012,58 +1155,57 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
 
         // Direct Google Gemini Fallback if Python microservice is offline
         if (!reply && process.env.GEMINI_API_KEY) {
-            try {
-                const systemPrompt = `You are Life Link AI, an empathetic, intelligent clinical records assistant.\nSpeaking with ${user?.name || 'Patient'}.\nGuidelines:\n1. Answer the user's question directly and helpfully.\n2. DO NOT recite or list the patient's personal records (Blood Group: ${profile?.blood_group || 'Not recorded'}, Allergies: ${profile?.allergies || 'None documented'}, Medications: ${profile?.current_medications || 'None recorded'}) unless the user specifically asks about their personal health data or when evaluating medication/allergy safety.\n3. Medical Disclaimer: Only include a brief medical disclaimer if discussing clinical symptoms, medical advice, or treatments. Never include a medical disclaimer for technical, greeting, or non-medical questions. Do not use emojis.\n4. STRICT FORMATTING: NEVER use double asterisks (**) or single asterisks (*) anywhere. Do not enclose words or headings in asterisks. Write all text, headings, and disclaimers in clean plain text only.\n5. LIVE PROFILE AS SOURCE OF TRUTH: The provided patient profile represents the live up-to-date state. If records were recently removed or updated, the live profile overrides any earlier statements in the conversation history.`;
-
-                const contents = [];
-                if (Array.isArray(messages)) {
-                    const recent = messages.slice(-6);
-                    for (const m of recent) {
-                        const role = m.role === 'user' || m.role === 'patient' ? 'user' : 'model';
-                        const text = (m.text || m.content || m.message || '').trim();
-                        if (text) {
-                            if (contents.length && contents[contents.length - 1].role === role) {
-                                contents[contents.length - 1].parts[0].text += `\n${text}`;
-                            } else {
-                                contents.push({ role, parts: [{ text }] });
-                            }
+            for (const model of DIRECT_GEMINI_MODELS) {
+                try {
+                    const geminiRes = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                systemInstruction: { parts: [{ text: systemPrompt }] },
+                                contents,
+                                generationConfig: { temperature: 0.3, maxOutputTokens: 800 }
+                            }),
+                            signal: AbortSignal.timeout(15000)
                         }
-                    }
-                }
-                if (contents.length && contents[contents.length - 1].role === 'user') {
-                    contents[contents.length - 1].parts[0].text += `\n${message.trim()}`;
-                } else {
-                    contents.push({ role: 'user', parts: [{ text: message.trim() }] });
-                }
+                    );
 
-                const geminiRes = await fetch(
-                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${process.env.GEMINI_API_KEY}`,
-                    {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            systemInstruction: { parts: [{ text: systemPrompt }] },
-                            contents,
-                            generationConfig: { temperature: 0.3, maxOutputTokens: 800 }
-                        }),
-                        signal: AbortSignal.timeout(12000)
+                    if (geminiRes.ok) {
+                        const gData = await geminiRes.json();
+                        reply = gData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+                        if (reply) {
+                            engine = `google-${model}-direct`;
+                            break;
+                        }
+                    } else {
+                        const errTxt = await geminiRes.text().catch(() => '');
+                        console.warn(`[Chat 2.B] Gemini model ${model} returned HTTP ${geminiRes.status}: ${errTxt.slice(0, 200)}`);
                     }
-                );
+                } catch (gErr) {
+                    console.warn(`[Chat 2.B] Gemini model ${model} error:`, gErr.message);
+                }
+            }
+        }
 
-                if (geminiRes.ok) {
-                    const gData = await geminiRes.json();
-                    reply = gData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+        // Groq non-streaming fallback if configured
+        if (!reply && process.env.GROQ_API_KEY) {
+            try {
+                const groqRes = await callGroqChat(openAiMessages, false);
+                if (groqRes && groqRes.ok) {
+                    const gData = await groqRes.json();
+                    reply = gData?.choices?.[0]?.message?.content?.trim() || '';
                     if (reply) {
-                        engine = 'google-gemini-flash-lite-direct';
+                        engine = `groq-${process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'}`;
                     }
                 }
-            } catch (_gErr) {
-                // Graceful fallback to local rule-based response
+            } catch (groqErr) {
+                console.warn('[Chat 2.B2] Groq error:', groqErr.message);
             }
         }
 
         if (!reply) {
-            reply = generateMedicalRagResponse(message, user, profile, referencedRecords);
+            reply = generateMedicalRagResponse(message, user, profile, referencedRecords, patientDocs);
         }
 
         res.send({
@@ -1077,6 +1219,171 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
     } catch (err) {
         console.error('Chat error:', err);
         res.status(500).send({ message: 'Failed to process chat query' });
+    }
+});
+
+// ==============================================================================
+// CLOUD CHAT HISTORY & THREADS ROUTES (PostgreSQL / Neon Cloud)
+// ==============================================================================
+
+// 1. Get all chat threads and their messages for authenticated patient
+app.get('/api/chats', checkPatientAuth, async (req, res) => {
+    try {
+        const db = getDb();
+        const threads = await db.prepare(`
+            SELECT id, title, created_at, updated_at
+            FROM chat_threads
+            WHERE user_id = ?
+            ORDER BY updated_at DESC
+        `).all(req.userId);
+
+        const chats = [];
+        for (const t of threads) {
+            const msgs = await db.prepare(`
+                SELECT id, chat_id, role, content, referenced_records, sources, engine, created_at
+                FROM chat_messages
+                WHERE chat_id = ?
+                ORDER BY id ASC
+            `).all(t.id);
+
+            chats.push({
+                id: t.id,
+                title: t.title,
+                createdAt: t.created_at,
+                messages: msgs.map((m) => {
+                    let referencedRecords = [];
+                    let sources = [];
+                    try { referencedRecords = JSON.parse(m.referenced_records || '[]'); } catch (_) {}
+                    try { sources = JSON.parse(m.sources || '[]'); } catch (_) {}
+                    return {
+                        id: m.id,
+                        role: m.role,
+                        content: m.content,
+                        referencedRecords,
+                        sources,
+                        engine: m.engine,
+                        timestamp: m.created_at
+                    };
+                })
+            });
+        }
+
+        res.send({ chats });
+    } catch (err) {
+        console.error('Error fetching chat threads:', err);
+        res.status(500).send({ message: 'Failed to fetch chat history' });
+    }
+});
+
+// 2. Create or sync a chat thread
+app.post('/api/chats', checkPatientAuth, async (req, res) => {
+    try {
+        const { id, title } = req.body;
+        const chatId = id || `chat-${Date.now()}`;
+        const chatTitle = (title || 'New Health Inquiry').slice(0, 80);
+
+        const db = getDb();
+        await db.prepare(`
+            INSERT INTO chat_threads (id, user_id, title)
+            VALUES (?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, updated_at = CURRENT_TIMESTAMP
+        `).run(chatId, req.userId, chatTitle);
+
+        res.send({
+            success: true,
+            chat: {
+                id: chatId,
+                title: chatTitle,
+                createdAt: new Date().toISOString(),
+                messages: []
+            }
+        });
+    } catch (err) {
+        console.error('Error creating chat thread:', err);
+        res.status(500).send({ message: 'Failed to create chat thread' });
+    }
+});
+
+// 3. Update chat thread title
+app.put('/api/chats/:id/title', checkPatientAuth, async (req, res) => {
+    try {
+        const { title } = req.body;
+        if (!title) return res.status(400).send({ message: 'Title is required' });
+
+        const db = getDb();
+        await db.prepare(`
+            UPDATE chat_threads
+            SET title = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+        `).run(title.slice(0, 80), req.params.id, req.userId);
+
+        res.send({ success: true });
+    } catch (err) {
+        console.error('Error updating chat title:', err);
+        res.status(500).send({ message: 'Failed to update chat title' });
+    }
+});
+
+// 4. Delete a chat thread permanently from cloud database
+app.delete('/api/chats/:id', checkPatientAuth, async (req, res) => {
+    try {
+        const db = getDb();
+        await db.prepare(`
+            DELETE FROM chat_threads
+            WHERE id = ? AND user_id = ?
+        `).run(req.params.id, req.userId);
+
+        res.send({ success: true, message: 'Chat thread permanently removed from cloud database.' });
+    } catch (err) {
+        console.error('Error deleting chat thread:', err);
+        res.status(500).send({ message: 'Failed to delete chat thread' });
+    }
+});
+
+// 5. Append message to a chat thread
+app.post('/api/chats/:id/messages', checkPatientAuth, async (req, res) => {
+    try {
+        const chatId = req.params.id;
+        const { role, content, referencedRecords, sources, engine, title } = req.body;
+        if (!content || !role) {
+            return res.status(400).send({ message: 'Role and content are required' });
+        }
+
+        const db = getDb();
+        const existing = await db.prepare('SELECT id FROM chat_threads WHERE id = ? AND user_id = ?').get(chatId, req.userId);
+        if (!existing) {
+            const threadTitle = (title || 'New Health Inquiry').slice(0, 80);
+            await db.prepare(`
+                INSERT INTO chat_threads (id, user_id, title)
+                VALUES (?, ?, ?)
+                ON CONFLICT (id) DO NOTHING
+            `).run(chatId, req.userId, threadTitle);
+        } else if (title) {
+            await db.prepare(`
+                UPDATE chat_threads
+                SET title = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ?
+            `).run(title.slice(0, 80), chatId, req.userId);
+        }
+
+        const refJson = JSON.stringify(Array.isArray(referencedRecords) ? referencedRecords : []);
+        const srcJson = JSON.stringify(Array.isArray(sources) ? sources : []);
+        const engineStr = engine || '';
+
+        const insertRes = await db.prepare(`
+            INSERT INTO chat_messages (chat_id, role, content, referenced_records, sources, engine)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `).run(chatId, role, content, refJson, srcJson, engineStr);
+
+        await db.prepare('UPDATE chat_threads SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(chatId);
+
+        res.send({
+            success: true,
+            id: insertRes.lastInsertRowid
+        });
+    } catch (err) {
+        console.error('Error saving chat message:', err);
+        res.status(500).send({ message: 'Failed to save chat message' });
     }
 });
 

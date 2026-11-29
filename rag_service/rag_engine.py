@@ -115,6 +115,10 @@ def _build_gemini_payload(
                 else:
                     contents.append({"role": role, "parts": [{"text": text.strip()}]})
 
+    # Gemini multiturn conversations should start with a 'user' turn
+    while contents and contents[0]["role"] == "model":
+        contents.pop(0)
+
     if contents and contents[-1]["role"] == "user":
         contents[-1]["parts"][0]["text"] += f"\n{query.strip()}"
     else:
@@ -253,102 +257,80 @@ async def stream_rag_answer(
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={GEMINI_API_KEY}"
                 async with httpx.AsyncClient(timeout=35.0) as client:
-                    async with client.stream("POST", url, json=payload) as response:
-                        if response.status_code == 200:
-                            # Send metadata event first
-                            metadata = {
-                                "type": "metadata",
-                                "sources": sources,
-                                "engine": f"google-{model}",
-                                "grounded": len(retrieved_chunks) > 0
-                            }
-                            yield f"data: {json.dumps(metadata)}\n\n"
+                    current_payload = dict(payload)
+                    metadata_sent = False
+                    streamed_text = False
 
-                            function_call_parts = []
-                            streamed_text = False
+                    for _round in range(3):
+                        function_call_parts = []
+                        async with client.stream("POST", url, json=current_payload) as response:
+                            if response.status_code != 200:
+                                err_body = await response.aread()
+                                print(f"[RAG Stream] Model {model} status {response.status_code}: {err_body.decode('utf-8', errors='ignore')[:200]}", flush=True)
+                                break
+
+                            if not metadata_sent:
+                                metadata = {
+                                    "type": "metadata",
+                                    "sources": sources,
+                                    "engine": f"google-{model}",
+                                    "grounded": len(retrieved_chunks) > 0
+                                }
+                                yield f"data: {json.dumps(metadata)}\n\n"
+                                metadata_sent = True
 
                             async for line in response.aiter_lines():
-                                if line.startswith("data: "):
-                                    raw = line[6:].strip()
-                                    if not raw:
-                                        continue
-                                    try:
-                                        d = json.loads(raw)
-                                        candidates = d.get("candidates", [])
-                                        if candidates:
-                                            content = candidates[0].get("content", {})
-                                            parts = content.get("parts", [])
-                                            for part in parts:
-                                                if "functionCall" in part:
-                                                    function_call_parts.append(part)
-                                                elif "text" in part:
-                                                    txt = part.get("text", "")
-                                                    if txt:
-                                                        if not streamed_text:
-                                                            print(f"\n[Life Link AI Stream ({model})]: ", end="", flush=True)
-                                                            streamed_text = True
-                                                        print(txt, end="", flush=True)
-                                                        yield f"data: {json.dumps({'type': 'token', 'text': txt})}\n\n"
-                                    except Exception:
-                                        continue
+                                if not line.startswith("data: "):
+                                    continue
+                                raw = line[6:].strip()
+                                if not raw:
+                                    continue
+                                try:
+                                    d = json.loads(raw)
+                                    candidates = d.get("candidates", [])
+                                    if candidates:
+                                        parts = candidates[0].get("content", {}).get("parts", [])
+                                        for part in parts:
+                                            if "functionCall" in part:
+                                                function_call_parts.append(part)
+                                            elif "text" in part:
+                                                txt = part.get("text", "")
+                                                if txt:
+                                                    if not streamed_text:
+                                                        print(f"\n[Life Link AI Stream ({model})]: ", end="", flush=True)
+                                                        streamed_text = True
+                                                    print(txt, end="", flush=True)
+                                                    yield f"data: {json.dumps({'type': 'token', 'text': txt})}\n\n"
+                                except Exception:
+                                    continue
 
-                            # If model called tool(s), execute all of them and stream the follow-up answer
-                            if function_call_parts:
-                                response_parts = []
-                                for p in function_call_parts:
-                                    fc = p["functionCall"]
-                                    func_name = fc.get("name", "tool")
-                                    yield f"data: {json.dumps({'type': 'tool_call', 'tool': func_name, 'args': fc.get('args', {})})}\n\n"
+                        if not function_call_parts:
+                            break
 
-                                    tool_result = execute_tool_call(fc)
-                                    yield f"data: {json.dumps({'type': 'tool_result', 'tool': func_name, 'result': str(tool_result)})}\n\n"
+                        response_parts = []
+                        for p in function_call_parts:
+                            fc = p["functionCall"]
+                            func_name = fc.get("name", "tool")
+                            yield f"data: {json.dumps({'type': 'tool_call', 'tool': func_name, 'args': fc.get('args', {})})}\n\n"
 
-                                    resp_obj = {"name": func_name, "response": {"result": str(tool_result)}}
-                                    if "id" in fc:
-                                        resp_obj["id"] = fc["id"]
-                                    response_parts.append({"functionResponse": resp_obj})
+                            tool_result = execute_tool_call(fc)
+                            yield f"data: {json.dumps({'type': 'tool_result', 'tool': func_name, 'result': str(tool_result)})}\n\n"
 
-                                followup_contents = list(payload.get("contents", []))
-                                followup_contents.append({"role": "model", "parts": function_call_parts})
-                                followup_contents.append({
-                                    "role": "user",
-                                    "parts": response_parts
-                                })
-                                followup_payload = dict(payload)
-                                followup_payload["contents"] = followup_contents
+                            resp_obj = {"name": func_name, "response": {"result": str(tool_result)}}
+                            if "id" in fc:
+                                resp_obj["id"] = fc["id"]
+                            response_parts.append({"functionResponse": resp_obj})
 
-                                async with client.stream("POST", url, json=followup_payload) as follow_res:
-                                    if follow_res.status_code == 200:
-                                        print(f"\n[Life Link AI Tool Followup Stream ({model})]: ", end="", flush=True)
-                                        async for f_line in follow_res.aiter_lines():
-                                            if f_line.startswith("data: "):
-                                                f_raw = f_line[6:].strip()
-                                                if not f_raw:
-                                                    continue
-                                                try:
-                                                    f_d = json.loads(f_raw)
-                                                    f_cands = f_d.get("candidates", [])
-                                                    if f_cands:
-                                                        f_parts = f_cands[0].get("content", {}).get("parts", [])
-                                                        for f_part in f_parts:
-                                                            f_txt = f_part.get("text", "")
-                                                            if f_txt:
-                                                                if not streamed_text:
-                                                                    streamed_text = True
-                                                                print(f_txt, end="", flush=True)
-                                                                yield f"data: {json.dumps({'type': 'token', 'text': f_txt})}\n\n"
-                                                except Exception:
-                                                    continue
-                                    else:
-                                        err_body = await follow_res.aread()
-                                        print(f"[RAG Stream Followup Error {follow_res.status_code}]: {err_body.decode('utf-8', errors='ignore')}", flush=True)
+                        followup_contents = list(current_payload.get("contents", []))
+                        followup_contents.append({"role": "model", "parts": function_call_parts})
+                        followup_contents.append({"role": "user", "parts": response_parts})
+                        current_payload = dict(current_payload)
+                        current_payload["contents"] = followup_contents
 
-                            if streamed_text or function_call_parts:
-                                print("\n", flush=True)
-                                yield f"data: {json.dumps({'type': 'done'})}\n\n"
-                                return
-                        else:
-                            print(f"[RAG Stream] Model {model} status {response.status_code}", flush=True)
+                    if streamed_text:
+                        print("\n", flush=True)
+                        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                        return
             except Exception as stream_err:
                 print(f"[RAG Stream Error {model}]: {stream_err}", flush=True)
 

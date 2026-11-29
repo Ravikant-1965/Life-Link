@@ -85,7 +85,7 @@ export function DashboardPage({ user, token, logout }) {
     const [newsFilter, setNewsFilter] = useState('All');
     const [newsSearch, setNewsSearch] = useState('');
 
-    // Chat Sessions & Messages state
+    // Chat Sessions & Messages state (Persisted in Neon Cloud PostgreSQL with localStorage fallback)
     const storageKeyChats = `lifelink_chats_${user?.id || 'anon'}`;
     const [chats, setChats] = useState(() => {
         try {
@@ -100,8 +100,8 @@ export function DashboardPage({ user, token, logout }) {
                 messages: [
                     {
                         role: 'assistant',
-                        content: `Hello ${user.name}! I am your Life-Link Health Assistant.\n\nI am connected to your encrypted Health ID (${user.healthId}). I can answer questions about your recorded allergies, active medications, blood group, or explain newly uploaded reports and medical news. How can I assist you today?`,
-                        referencedRecords: ['Connected to Health ID: ' + user.healthId],
+                        content: `Hello ${user?.name || 'there'}! I am your Life-Link Health Assistant.\n\nI am connected to your encrypted Health ID (${user?.healthId}). I can answer questions about your recorded allergies, active medications, blood group, or explain newly uploaded reports and medical news. How can I assist you today?`,
+                        referencedRecords: ['Connected to Health ID: ' + (user?.healthId || 'Secure ID')],
                         timestamp: new Date().toISOString()
                     }
                 ]
@@ -116,6 +116,33 @@ export function DashboardPage({ user, token, logout }) {
     const chatEndRef = useRef(null);
     const textareaRef = useRef(null);
     const abortControllerRef = useRef(null);
+
+    // Fetch cloud chat sessions from Neon PostgreSQL
+    useEffect(() => {
+        let isMounted = true;
+        const fetchCloudChats = async () => {
+            if (!token) return;
+            try {
+                const res = await api.get('/api/chats', {
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+                if (isMounted && res.data && Array.isArray(res.data.chats)) {
+                    if (res.data.chats.length > 0) {
+                        setChats(res.data.chats);
+                        setActiveChatId((prev) => {
+                            const exists = res.data.chats.some((c) => c.id === prev);
+                            return exists ? prev : res.data.chats[0].id;
+                        });
+                    }
+                }
+            } catch (err) {
+                console.warn('Network issue fetching cloud chats, using local cache:', err);
+            }
+        };
+
+        fetchCloudChats();
+        return () => { isMounted = false; };
+    }, [token]);
 
     // Stop active generation
     const handleStopGeneration = () => {
@@ -256,7 +283,7 @@ export function DashboardPage({ user, token, logout }) {
     // Active Chat Object
     const currentChat = chats.find((c) => c.id === activeChatId) || chats[0];
 
-    // Create New Chat
+    // Create New Chat (Persisted to Neon Cloud)
     const handleCreateNewChat = () => {
         const newChatId = `chat-${Date.now()}`;
         const newChat = {
@@ -265,16 +292,29 @@ export function DashboardPage({ user, token, logout }) {
             createdAt: new Date().toISOString(),
             messages: []
         };
-        setChats([newChat, ...chats]);
+        setChats((prev) => [newChat, ...prev]);
         setActiveChatId(newChatId);
         setActiveSection('chat');
         setInputText('');
+
+        if (token) {
+            api.post('/api/chats', { id: newChatId, title: 'New Health Inquiry' }, {
+                headers: { Authorization: `Bearer ${token}` }
+            }).catch((err) => console.warn('Cloud chat creation sync error:', err));
+        }
     };
 
-    // Delete Chat
+    // Delete Chat (Permanently removed from Neon Cloud with smart auto-switch)
     const handleDeleteChat = (chatId, e) => {
         e.stopPropagation();
         const updated = chats.filter((c) => c.id !== chatId);
+
+        if (token) {
+            api.delete(`/api/chats/${chatId}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            }).catch((err) => console.warn('Cloud chat delete sync error:', err));
+        }
+
         if (updated.length === 0) {
             handleCreateNewChat();
         } else {
@@ -331,6 +371,17 @@ export function DashboardPage({ user, token, logout }) {
         );
 
         setIsSending(true);
+
+        // Persist user prompt to Neon PostgreSQL Cloud Database
+        if (token) {
+            api.post(`/api/chats/${currentChat.id}/messages`, {
+                role: 'user',
+                content: query,
+                title: updatedTitle
+            }, {
+                headers: { Authorization: `Bearer ${token}` }
+            }).catch((err) => console.warn('Cloud user message sync error:', err));
+        }
 
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -410,9 +461,37 @@ export function DashboardPage({ user, token, logout }) {
                     }
                 }
             }
+
+            // Persist completed AI response to Neon PostgreSQL Cloud Database
+            if (token && botMessage.content) {
+                api.post(`/api/chats/${currentChat.id}/messages`, {
+                    role: 'assistant',
+                    content: botMessage.content,
+                    referencedRecords: botMessage.referencedRecords || [],
+                    sources: botMessage.sources || [],
+                    engine: botMessage.engine || '',
+                    title: updatedTitle
+                }, {
+                    headers: { Authorization: `Bearer ${token}` }
+                }).catch((err) => console.warn('Cloud bot message sync error:', err));
+            }
         } catch (err) {
             if (err.name === 'AbortError') {
                 // User aborted the response via "Stop generating"
+                const stoppedContent = botMessage.content || '*(Response stopped by user)*';
+                if (token && botMessage.content) {
+                    api.post(`/api/chats/${currentChat.id}/messages`, {
+                        role: 'assistant',
+                        content: stoppedContent,
+                        referencedRecords: botMessage.referencedRecords || [],
+                        sources: botMessage.sources || [],
+                        engine: botMessage.engine || '',
+                        title: updatedTitle
+                    }, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    }).catch(() => {});
+                }
+
                 setChats((prevChats) =>
                     prevChats.map((c) =>
                         c.id === currentChat.id
@@ -422,7 +501,7 @@ export function DashboardPage({ user, token, logout }) {
                                     m.id === botMessageId
                                         ? {
                                             ...botMessage,
-                                            content: botMessage.content || '*(Response stopped by user)*'
+                                            content: stoppedContent
                                         }
                                         : m
                                 )

@@ -118,3 +118,25 @@ CREATE TABLE IF NOT EXISTS patient_documents (
 INSERT INTO site_stats (key, value)
 VALUES ('total_visitors', 1428)
 ON CONFLICT (key) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS chat_threads (
+    id          TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL DEFAULT 'New Health Inquiry',
+    created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id                 SERIAL PRIMARY KEY,
+    chat_id            TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+    role               TEXT NOT NULL,
+    content            TEXT NOT NULL,
+    referenced_records TEXT DEFAULT '[]',
+    sources            TEXT DEFAULT '[]',
+    engine             TEXT DEFAULT '',
+    created_at         TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_threads_user_id ON chat_threads(user_id);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_chat_id ON chat_messages(chat_id);

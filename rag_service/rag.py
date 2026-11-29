@@ -1,14 +1,22 @@
 # rag_service/rag.py
-from typing import List, Dict, Any
+from contextvars import ContextVar
+from typing import List, Dict, Any, Optional
 from vector_store import vector_store
 from Utilities.utilities import log
 
-def search(query: str, top_k: int = 2) -> List[Dict[str, Any]]:
+# Holds the active patient's health_id for the current async request context
+current_health_id: ContextVar[str] = ContextVar("current_health_id", default="")
+
+def search(query: str, top_k: int = 2, health_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    Searches the LifeLink ChromaDB medical vector store / knowledge base.
+    Searches the LifeLink ChromaDB medical vector store / knowledge base
+    scoped strictly to the active patient's health_id.
     """
     try:
-        chunks = vector_store.search_chunks(query=query, top_k=top_k)
+        effective_health_id = (health_id or current_health_id.get("") or "").strip()
+        if not effective_health_id:
+            return []
+        chunks = vector_store.search_chunks(query=query, health_id=effective_health_id, top_k=top_k)
         results = []
         for c in chunks:
             results.append({
