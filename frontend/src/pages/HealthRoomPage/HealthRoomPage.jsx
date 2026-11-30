@@ -134,6 +134,23 @@ export function HealthRoomPage({ user, token }) {
         }).catch(() => {});
     };
 
+    const handleStartEvaluation = async () => {
+        if (!activeRoom?.roomCode) return;
+        setSubmitting(true);
+        setError('');
+        try {
+            const res = await api.post(`/api/health-rooms/${encodeURIComponent(activeRoom.roomCode)}/start`, {}, authHeaders);
+            if (res.data?.room) {
+                setActiveRoom(res.data.room);
+                fetchRoomList();
+            }
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to run Health Room evaluation.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
     const inviteUrl = activeRoom ? `${window.location.origin}/health-room/${activeRoom.roomCode}` : '';
 
     return (
@@ -266,15 +283,20 @@ export function HealthRoomPage({ user, token }) {
                         </div>
 
                         <div className="hr-members-section">
-                            <h3>Joined Members</h3>
+                            <h3>{activeRoom.status === 'completed' ? 'Leaderboard' : 'Joined Members'}</h3>
                             <div className="hr-members-list">
                                 {activeRoom.members.map((m, idx) => (
                                     <div key={m.userId} className="hr-member-row">
-                                        <span className="hr-member-index">#{idx + 1}</span>
+                                        <span className="hr-member-index">
+                                            #{activeRoom.status === 'completed' && m.rank ? m.rank : idx + 1}
+                                        </span>
                                         <span className="hr-member-name">
                                             {m.name} {m.isSelf && <em>(You)</em>}
                                         </span>
                                         {m.isHost && <span className="hr-host-badge">Host</span>}
+                                        {activeRoom.status === 'completed' && m.totalScore !== null && (
+                                            <strong className="hr-score-pill">{m.totalScore} / 100</strong>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -282,9 +304,31 @@ export function HealthRoomPage({ user, token }) {
 
                         {activeRoom.status === 'waiting' && (
                             <div className="hr-lobby-footer">
-                                <p className="hr-hint">
-                                    AI Health Evaluation &amp; Ranking will unlock here in Stage 3. All joined members&apos; medical conditions remain strictly private.
-                                </p>
+                                {activeRoom.isHost ? (
+                                    <button
+                                        type="button"
+                                        className="hr-btn-primary"
+                                        disabled={submitting || !activeRoom.canStart}
+                                        onClick={handleStartEvaluation}
+                                    >
+                                        {submitting
+                                            ? 'Evaluating Health Profiles & Live AQI...'
+                                            : activeRoom.isFull
+                                                ? 'Start Health Evaluation'
+                                                : `Start Evaluation Now (${activeRoom.memberCount}/${activeRoom.maxMembers} joined)`}
+                                    </button>
+                                ) : (
+                                    <p className="hr-hint">
+                                        Waiting for the host to start evaluation. Only your Name, Rank, and Total Score will appear on the leaderboard.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {activeRoom.status === 'completed' && activeRoom.myPrivateBreakdown && (
+                            <div className="hr-lobby-footer">
+                                <h3>Your Private Health Breakdown</h3>
+                                <p className="hr-card-desc">{activeRoom.myPrivateBreakdown.summary}</p>
                             </div>
                         )}
                     </section>

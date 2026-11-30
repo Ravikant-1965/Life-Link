@@ -10,6 +10,11 @@ const { generateSecret, generateURI, verifySync } = require('otplib');
 const QRCode = require('qrcode');
 const { initDatabase, getDb } = require('./database');
 const { encryptText, decryptText } = require('./cryptoUtils');
+const {
+    fetchCityAverageAqi,
+    computeDeterministicHealthScore,
+    evaluateRoomMembersBatch
+} = require('./healthScoring');
 const multer = require('multer');
 const {
     uploadToR2,
@@ -1083,9 +1088,14 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
         const user = await db.prepare('SELECT id, name, health_id FROM users WHERE id = ?').get(req.userId);
         const rawProfile = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(req.userId);
         const profile = formatProfile(rawProfile);
-        const patientDocs = await db.prepare(
-            'SELECT file_name, category, page_count, uploaded_at FROM patient_documents WHERE user_id = ? ORDER BY id DESC'
-        ).all(req.userId).catch(() => []);
+        let patientDocs = [];
+        try {
+            patientDocs = await db.prepare(
+                'SELECT file_name, category, page_count, uploaded_at FROM patient_documents WHERE user_id = ? ORDER BY id DESC'
+            ).all(req.userId);
+        } catch (_docErr) {
+            patientDocs = [];
+        }
 
         // Only reference personal health records when query is relevant to medical history/profile
         const referencedRecords = getRelevantReferencedRecords(message, profile, patientDocs);
@@ -1767,6 +1777,164 @@ app.post('/api/health-rooms/:code/join', checkPatientAuth, async (req, res) => {
     } catch (error) {
         console.error('[Health Room Join Error]:', error);
         res.status(500).send({ message: 'Failed to join Health Room.' });
+    }
+});
+
+// 5. Evaluate all members & finalize ranks (Host only; supports solo >= 1 member)
+app.post('/api/health-rooms/:code/start', checkPatientAuth, async (req, res) => {
+    const code = normalizeRoomCode(req.params.code);
+    if (!code) {
+        return res.status(400).send({ message: 'Invalid room code.' });
+    }
+
+    const db = getDb();
+    try {
+        const roomRow = await db.prepare('SELECT * FROM health_rooms WHERE room_code = ?').get(code);
+        if (!roomRow) {
+            return res.status(404).send({ message: 'Health Room not found.' });
+        }
+
+        if (Number(roomRow.creator_user_id) !== Number(req.userId)) {
+            return res.status(403).send({ message: 'Only the room creator can start the evaluation.' });
+        }
+
+        if (roomRow.status === 'completed') {
+            const room = await buildHealthRoomPayload(db, roomRow, req.userId);
+            return res.send({ success: true, alreadyCompleted: true, room });
+        }
+
+        if (roomRow.status === 'evaluating') {
+            return res.status(409).send({ message: 'Evaluation is already in progress.' });
+        }
+
+        await db.prepare("UPDATE health_rooms SET status = 'evaluating' WHERE id = ?").run(roomRow.id);
+
+        try {
+            const memberRows = await db.prepare(
+                'SELECT id, user_id FROM health_room_members WHERE room_id = ? ORDER BY id ASC'
+            ).all(roomRow.id);
+
+            if (!memberRows.length) {
+                await db.prepare("UPDATE health_rooms SET status = 'waiting' WHERE id = ?").run(roomRow.id);
+                return res.status(400).send({ message: 'At least one member is required to evaluate.' });
+            }
+
+            // Load decrypted profiles & uploaded reports, deduplicating city AQI lookups
+            const aqiCache = new Map();
+            const memberContexts = [];
+
+            for (let i = 0; i < memberRows.length; i++) {
+                const m = memberRows[i];
+                const rawProfile = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(m.user_id);
+                const profile = formatProfile(rawProfile) || {};
+                let docs = [];
+                try {
+                    docs = await db.prepare(
+                        'SELECT id, file_name, category, extracted_text, page_count FROM patient_documents WHERE user_id = ? ORDER BY id DESC LIMIT 6'
+                    ).all(m.user_id);
+                } catch (_docErr) {
+                    try {
+                        docs = await db.prepare(
+                            'SELECT id, file_name, category FROM patient_documents WHERE user_id = ? ORDER BY id DESC LIMIT 6'
+                        ).all(m.user_id);
+                    } catch (_e2) {
+                        docs = [];
+                    }
+                }
+
+                const cityKey = (profile.city || '').trim().toLowerCase();
+                let aqiData = null;
+                if (cityKey) {
+                    if (!aqiCache.has(cityKey)) {
+                        aqiCache.set(cityKey, await fetchCityAverageAqi(profile.city));
+                    }
+                    aqiData = aqiCache.get(cityKey);
+                }
+
+                const deterministic = computeDeterministicHealthScore(profile, docs, aqiData);
+                memberContexts.push({
+                    memberRowId: m.id,
+                    userId: m.user_id,
+                    slotId: `M${i + 1}`,
+                    profile,
+                    docs,
+                    deterministic
+                });
+            }
+
+            const { engine, insightsBySlot } = await evaluateRoomMembersBatch(memberContexts, {
+                geminiApiKey: process.env.GEMINI_API_KEY,
+                groqApiKey: process.env.GROQ_API_KEY,
+                groqModel: process.env.GROQ_MODEL
+            });
+
+            const scored = memberContexts.map((ctx) => {
+                const insight = insightsBySlot.get(ctx.slotId) || {
+                    clinicalAdjustment: 0,
+                    summary: '',
+                    strengths: [],
+                    recommendations: []
+                };
+                const rawFinal = ctx.deterministic.totalScore + (insight.clinicalAdjustment || 0);
+                const finalScore = Math.round(Math.min(100, Math.max(0, rawFinal)) * 10) / 10;
+
+                const privateBreakdown = {
+                    finalScore,
+                    baseFormulaScore: ctx.deterministic.totalScore,
+                    clinicalAdjustment: insight.clinicalAdjustment || 0,
+                    evaluatedBy: engine,
+                    summary: insight.summary,
+                    strengths: insight.strengths,
+                    recommendations: insight.recommendations,
+                    categories: ctx.deterministic.categories,
+                    metrics: ctx.deterministic.metrics,
+                    missingFields: ctx.deterministic.missingFields
+                };
+
+                return {
+                    ...ctx,
+                    finalScore,
+                    privateBreakdown
+                };
+            });
+
+            scored.sort((a, b) => b.finalScore - a.finalScore);
+
+            let currentRank = 1;
+            for (let i = 0; i < scored.length; i++) {
+                if (i > 0 && scored[i].finalScore < scored[i - 1].finalScore) {
+                    currentRank = i + 1;
+                }
+                const item = scored[i];
+                await db.prepare(`
+                    UPDATE health_room_members
+                    SET total_score = ?, rank = ?, private_breakdown_json = ?, aqi_snapshot = ?
+                    WHERE id = ?
+                `).run(
+                    item.finalScore,
+                    currentRank,
+                    JSON.stringify(item.privateBreakdown),
+                    item.deterministic.aqiSnapshot || '',
+                    item.memberRowId
+                );
+            }
+
+            await db.prepare(`
+                UPDATE health_rooms SET status = 'completed', completed_at = ? WHERE id = ?
+            `).run(new Date().toISOString(), roomRow.id);
+
+            const completedRoomRow = await db.prepare('SELECT * FROM health_rooms WHERE id = ?').get(roomRow.id);
+            const room = await buildHealthRoomPayload(db, completedRoomRow, req.userId);
+            res.send({ success: true, engine, room });
+        } catch (evalErr) {
+            try {
+                await db.prepare("UPDATE health_rooms SET status = 'waiting' WHERE id = ?").run(roomRow.id);
+            } catch (_resetErr) {}
+            throw evalErr;
+        }
+    } catch (error) {
+        console.error('[Health Room Start Error]:', error);
+        res.status(500).send({ message: 'Failed to evaluate Health Room members.' });
     }
 });
 
