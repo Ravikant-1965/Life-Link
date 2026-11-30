@@ -507,12 +507,28 @@ function isValidHealthId(healthId = '') {
     return /^LL-[A-Z0-9]{5}$/.test(healthId.trim().toUpperCase());
 }
 
+const WELLNESS_FIELD_SPECS = [
+    ['height_cm', 'heightCm', 16],
+    ['weight_kg', 'weightKg', 16],
+    ['city', 'city', 80],
+    ['sleep_hours', 'sleepHours', 16],
+    ['exercise_days', 'exerciseDays', 16],
+    ['hydration_liters', 'hydrationLiters', 16],
+    ['diet_quality', 'dietQuality', 40],
+    ['smoking_alcohol', 'smokingAlcohol', 80],
+    ['stress_level', 'stressLevel', 40],
+    ['blood_pressure', 'bloodPressure', 24],
+    ['blood_sugar', 'bloodSugar', 24],
+    ['resting_heart_rate', 'restingHeartRate', 16],
+    ['last_checkup_months', 'lastCheckupMonths', 16]
+];
+
 function formatProfile(profile) {
     if (!profile) {
         return null;
     }
 
-    return {
+    const formatted = {
         ...profile,
         full_name: decryptText(profile.full_name),
         date_of_birth: decryptText(profile.date_of_birth),
@@ -537,6 +553,12 @@ function formatProfile(profile) {
         medication_images: parseArray(profile.medication_images),
         medical_file_links: parseLinks(profile.medical_files)
     };
+
+    for (const [dbCol] of WELLNESS_FIELD_SPECS) {
+        formatted[dbCol] = decryptText(profile[dbCol]);
+    }
+
+    return formatted;
 }
 
 function createToken(payload) {
@@ -1821,14 +1843,25 @@ app.post('/api/register', async (req, res) => {
         healthId = generateHealthId();
     }
 
-    await db.prepare(`
+    const trimmedName = name.trim();
+    const insertRes = await db.prepare(`
         INSERT INTO users (name, email, password_hash, health_id)
         VALUES (?, ?, ?, ?)
-    `).run(name.trim(), safeEmail, passwordHash, healthId);
+    `).run(trimmedName, safeEmail, passwordHash, healthId);
+
+    const newUserId = insertRes.lastInsertRowid;
+    const token = createToken({ role: 'patient', id: newUserId });
 
     res.status(201).send({
-        message: 'Account created successfully! Please login.',
-        healthId
+        message: 'Account created successfully! Proceeding to optional health profile setup.',
+        healthId,
+        token,
+        user: {
+            id: newUserId,
+            name: trimmedName,
+            email: safeEmail,
+            healthId
+        }
     });
 });
 
@@ -2402,6 +2435,13 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
         const encEmergencyContactName = encryptText(safeEmergencyContactName);
         const encEmergencyContactPhone = encryptText(safeEmergencyContactPhone);
         const encOrganDonorStatus = encryptText(safeOrganDonorStatus);
+        const encWellnessValues = WELLNESS_FIELD_SPECS.map(([dbCol, camelKey, maxLen]) => {
+            const rawVal = req.body[camelKey] !== undefined ? req.body[camelKey] : req.body[dbCol];
+            return encryptText(sanitizeOptionalText(rawVal, maxLen));
+        });
+        const wellnessSetClauses = WELLNESS_FIELD_SPECS.map(([dbCol]) => `${dbCol} = ?`).join(',\n                    ');
+        const wellnessColNames = WELLNESS_FIELD_SPECS.map(([dbCol]) => dbCol).join(', ');
+        const wellnessPlaceholders = WELLNESS_FIELD_SPECS.map(() => '?').join(', ');
 
         if (existingProfile) {
             await db.prepare(`
@@ -2419,7 +2459,8 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
                     organ_donor_status      = ?,
                     medical_files           = ?,
                     document_images         = ?,
-                    medication_images       = ?
+                    medication_images       = ?,
+                    ${wellnessSetClauses}
                 WHERE user_id = ?
             `).run(
                 encFullName,
@@ -2436,6 +2477,7 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
                 safeDocumentLinks,
                 safeDocumentImages,
                 safeMedicationImages,
+                ...encWellnessValues,
                 req.userId
             );
         } else {
@@ -2444,8 +2486,9 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
                     user_id, full_name, date_of_birth, blood_group, allergies,
                     chronic_conditions, current_medications, previous_surgeries,
                     previous_prescriptions, emergency_contact_name, emergency_contact_phone,
-                    organ_donor_status, medical_files, document_images, medication_images
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    organ_donor_status, medical_files, document_images, medication_images,
+                    ${wellnessColNames}
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${wellnessPlaceholders})
             `).run(
                 req.userId,
                 encFullName,
@@ -2461,7 +2504,8 @@ app.post('/api/profile', checkPatientAuth, async (req, res) => {
                 encOrganDonorStatus,
                 safeDocumentLinks,
                 safeDocumentImages,
-                safeMedicationImages
+                safeMedicationImages,
+                ...encWellnessValues
             );
         }
 

@@ -52,6 +52,22 @@ function createPgDb(pool) {
     };
 }
 
+const PROFILE_WELLNESS_COLUMNS = [
+    'height_cm',
+    'weight_kg',
+    'city',
+    'sleep_hours',
+    'exercise_days',
+    'hydration_liters',
+    'diet_quality',
+    'smoking_alcohol',
+    'stress_level',
+    'blood_pressure',
+    'blood_sugar',
+    'resting_heart_rate',
+    'last_checkup_months'
+];
+
 async function initDatabase() {
     const dbUrl = process.env.DATABASE_URL;
 
@@ -67,6 +83,9 @@ async function initDatabase() {
         try {
             const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.postgres.sql'), 'utf-8');
             await client.query(schemaSql);
+            for (const col of PROFILE_WELLNESS_COLUMNS) {
+                await client.query(`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS ${col} TEXT`);
+            }
             console.log('PostgreSQL schema verified and ready.');
         } finally {
             client.release();
@@ -228,6 +247,12 @@ async function initDatabase() {
     `);
 
     console.log('All local SQLite database tables are ready!');
+    const existingCols = new Set(db.prepare('PRAGMA table_info(profiles)').all().map((c) => c.name));
+    for (const col of PROFILE_WELLNESS_COLUMNS) {
+        if (!existingCols.has(col)) {
+            db.exec(`ALTER TABLE profiles ADD COLUMN ${col} TEXT`);
+        }
+    }
     return db;
 }
 

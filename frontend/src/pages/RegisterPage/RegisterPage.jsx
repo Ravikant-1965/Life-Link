@@ -9,7 +9,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import api from '../../api'
 import './RegisterPage.css'
 
-export function RegisterPage() {
+export function RegisterPage({ login }) {
 
   // Form field states
   const [name,            setName]            = useState('');
@@ -43,10 +43,14 @@ export function RegisterPage() {
     try {
       const response = await api.post('/api/register', { name, email, password });
 
-      // Show success message with their new Health ID
-      setSuccess(`Account created! Your Health ID is: ${response.data.healthId}. Redirecting to login...`);
+      if (response.data?.token && response.data?.user && typeof login === 'function') {
+        login(response.data.user, response.data.token);
+        navigate('/edit-profile?onboarding=true', { replace: true });
+        return;
+      }
 
-      // Wait 2 seconds then redirect to login page
+      // Fallback redirect if no token was issued
+      setSuccess(`Account created! Your Health ID is: ${response.data.healthId}. Redirecting to login...`);
       setTimeout(() => {
         navigate('/login');
       }, 2500);
@@ -70,8 +74,11 @@ export function RegisterPage() {
             <img src="/logo_cross.png" alt="Life Link Logo" className="auth-logo-img" />
             <span>Life Link</span>
           </Link>
+          <span className="step-badge" style={{ display: 'inline-block', marginBottom: '8px', padding: '4px 10px', borderRadius: '999px', background: '#e6f4f9', color: '#018ABE', fontSize: '0.78rem', fontWeight: 700 }}>
+            Step 1 of 2 • Account & Health ID
+          </span>
           <h1>Create your profile</h1>
-          <p>Get your Health ID, upload emergency documents, and stay ready</p>
+          <p>Get your Health ID first, then optionally add your medical & lifestyle profile in Step 2</p>
         </div>
 
         {/* Error / Success messages */}

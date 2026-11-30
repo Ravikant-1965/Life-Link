@@ -93,7 +93,7 @@ function App() {
                         user && token ? (
                             <Navigate to="/dashboard" replace />
                         ) : (
-                            <RegisterPage />
+                            <RegisterPage login={login} />
                         )
                     }
                 />

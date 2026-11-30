@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api';
 import {
     saveEmergencyCardOffline,
@@ -7,6 +7,30 @@ import {
     savePendingProfileUpdate
 } from '../../utils/offlineStorage';
 import './EditProfilePage.css';
+
+const DEFAULT_WELLNESS = {
+    heightCm: '',
+    weightKg: '',
+    city: '',
+    sleepHours: '',
+    exerciseDays: '',
+    hydrationLiters: '',
+    dietQuality: '',
+    smokingAlcohol: '',
+    stressLevel: '',
+    bloodPressure: '',
+    bloodSugar: '',
+    restingHeartRate: '',
+    lastCheckupMonths: ''
+};
+
+function computeBmiPreview(heightCm, weightKg) {
+    const h = parseFloat(heightCm);
+    const w = parseFloat(weightKg);
+    if (!Number.isFinite(h) || !Number.isFinite(w) || h <= 0 || w <= 0) return null;
+    const bmi = w / Math.pow(h / 100, 2);
+    return Number.isFinite(bmi) ? bmi.toFixed(1) : null;
+}
 
 function readFilesAsDataUrls(fileList) {
     return Promise.all(
@@ -45,7 +69,10 @@ function UploadPreviewGrid({ items, title, onRemove }) {
 }
 
 export function EditProfilePage({ user, token, logout }) {
-    const [fullName, setFullName] = useState('');
+    const [searchParams] = useSearchParams();
+    const isOnboarding = searchParams.get('onboarding') === 'true';
+
+    const [fullName, setFullName] = useState(user?.name || '');
     const [dateOfBirth, setDateOfBirth] = useState('');
     const [bloodGroup, setBloodGroup] = useState('');
     const [allergies, setAllergies] = useState('');
@@ -59,6 +86,7 @@ export function EditProfilePage({ user, token, logout }) {
     const [documentLinks, setDocumentLinks] = useState('');
     const [documentImages, setDocumentImages] = useState([]);
     const [medicationImages, setMedicationImages] = useState([]);
+    const [wellness, setWellness] = useState(DEFAULT_WELLNESS);
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -71,9 +99,13 @@ export function EditProfilePage({ user, token, logout }) {
         return <Navigate to="/" replace />;
     }
 
+    const updateWellness = (field, value) => {
+        setWellness((prev) => ({ ...prev, [field]: value }));
+    };
+
     const populateForm = (profile) => {
         if (!profile) return;
-        setFullName(profile.full_name || profile.fullName || '');
+        setFullName(profile.full_name || profile.fullName || user?.name || '');
         setDateOfBirth(profile.date_of_birth || profile.dateOfBirth || '');
         setBloodGroup(profile.blood_group || profile.bloodGroup || '');
         setAllergies(profile.allergies || '');
@@ -87,6 +119,21 @@ export function EditProfilePage({ user, token, logout }) {
         setDocumentLinks(profile.medical_file_links?.join('\n') || profile.medical_files || profile.documentLinks || '');
         setDocumentImages(profile.document_images || profile.documentImages || []);
         setMedicationImages(profile.medication_images || profile.medicationImages || []);
+        setWellness({
+            heightCm: profile.height_cm || profile.heightCm || '',
+            weightKg: profile.weight_kg || profile.weightKg || '',
+            city: profile.city || '',
+            sleepHours: profile.sleep_hours || profile.sleepHours || '',
+            exerciseDays: profile.exercise_days || profile.exerciseDays || '',
+            hydrationLiters: profile.hydration_liters || profile.hydrationLiters || '',
+            dietQuality: profile.diet_quality || profile.dietQuality || '',
+            smokingAlcohol: profile.smoking_alcohol || profile.smokingAlcohol || '',
+            stressLevel: profile.stress_level || profile.stressLevel || '',
+            bloodPressure: profile.blood_pressure || profile.bloodPressure || '',
+            bloodSugar: profile.blood_sugar || profile.bloodSugar || '',
+            restingHeartRate: profile.resting_heart_rate || profile.restingHeartRate || '',
+            lastCheckupMonths: profile.last_checkup_months || profile.lastCheckupMonths || ''
+        });
     };
 
     useEffect(() => {
@@ -207,7 +254,8 @@ export function EditProfilePage({ user, token, logout }) {
             organDonorStatus,
             documentLinks,
             documentImages,
-            medicationImages
+            medicationImages,
+            ...wellness
         };
 
         // Always save to offline device emergency card immediately
@@ -261,6 +309,8 @@ export function EditProfilePage({ user, token, logout }) {
         return <div className="loading-text">Loading your profile...</div>;
     }
 
+    const bmiPreview = computeBmiPreview(wellness.heightCm, wellness.weightKg);
+
     return (
         <div className="edit-profile-page">
             <nav className="dashboard-nav">
@@ -269,14 +319,39 @@ export function EditProfilePage({ user, token, logout }) {
                     <span>Life Link</span>
                 </Link>
                 <div className="nav-right">
-                    <Link to="/dashboard" className="nav-link">Back to Dashboard</Link>
+                    {isOnboarding ? (
+                        <button type="button" className="nav-skip-btn" onClick={() => navigate('/dashboard', { replace: true })}>
+                            Skip &amp; Fill Later
+                        </button>
+                    ) : (
+                        <Link to="/dashboard" className="nav-link">Back to Dashboard</Link>
+                    )}
                 </div>
             </nav>
 
             <div className="edit-profile-content">
+                {isOnboarding && (
+                    <div className="onboarding-banner">
+                        <div className="onboarding-banner-text">
+                            <span className="onboarding-step-pill">Step 2 of 2 • Optional Setup</span>
+                            <h2>Welcome to Life-Link! Your Health ID is <strong>{user.healthId}</strong></h2>
+                            <p>
+                                Fill in any medical history, body vitals, city, or lifestyle habits you want stored on your account (used by AI chat, emergency triage, and Health Rooms). You can skip now and complete or edit anytime.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            className="btn-secondary skip-onboarding-btn"
+                            onClick={() => navigate('/dashboard', { replace: true })}
+                        >
+                            Skip &amp; Fill Later →
+                        </button>
+                    </div>
+                )}
+
                 <div className="edit-profile-header">
-                    <h1>Your Health Profile</h1>
-                    <p>Keep your emergency profile current with health details, document photos, medicine images, and trusted record links.</p>
+                    <h1>{isOnboarding ? 'Complete Your Health & Lifestyle Profile' : 'Your Health Profile'}</h1>
+                    <p>Keep your encrypted profile current with health details, vitals, daily habits, document photos, and medicine images.</p>
                 </div>
 
                 {error && <div className="error-message">{error}</div>}
@@ -378,6 +453,113 @@ export function EditProfilePage({ user, token, logout }) {
                     </div>
 
                     <div className="form-section">
+                        <h2 className="section-title">Body Metrics, Vitals &amp; Location</h2>
+                        <p className="section-description">Optional measurements used for preventive insights, city AQI context, and Health Room scoring.</p>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>Height (cm) <span className="field-hint">(optional)</span></label>
+                                <input type="number" min="50" max="260" step="0.5" placeholder="e.g. 172" className="form-input" value={wellness.heightCm} onChange={(event) => updateWellness('heightCm', event.target.value)} />
+                            </div>
+                            <div className="form-group">
+                                <label>Weight (kg) {bmiPreview && <span className="bmi-preview-pill">BMI: {bmiPreview}</span>}</label>
+                                <input type="number" min="10" max="350" step="0.5" placeholder="e.g. 68" className="form-input" value={wellness.weightKg} onChange={(event) => updateWellness('weightKg', event.target.value)} />
+                            </div>
+                        </div>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>City / Place You Live <span className="field-hint">(for live air quality AQI)</span></label>
+                                <input type="text" placeholder="e.g. Delhi, Mumbai, New York" className="form-input" value={wellness.city} onChange={(event) => updateWellness('city', event.target.value)} />
+                            </div>
+                            <div className="form-group">
+                                <label>Resting Heart Rate (BPM) <span className="field-hint">(optional)</span></label>
+                                <input type="number" min="30" max="200" placeholder="e.g. 72" className="form-input" value={wellness.restingHeartRate} onChange={(event) => updateWellness('restingHeartRate', event.target.value)} />
+                            </div>
+                        </div>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>Blood Pressure (mmHg) <span className="field-hint">(optional)</span></label>
+                                <input type="text" placeholder="e.g. 120/80" className="form-input" value={wellness.bloodPressure} onChange={(event) => updateWellness('bloodPressure', event.target.value)} />
+                            </div>
+                            <div className="form-group">
+                                <label>Blood Sugar / HbA1c <span className="field-hint">(optional)</span></label>
+                                <input type="text" placeholder="e.g. 92 mg/dL or 5.4%" className="form-input" value={wellness.bloodSugar} onChange={(event) => updateWellness('bloodSugar', event.target.value)} />
+                            </div>
+                        </div>
+
+                        <div className="form-group">
+                            <label>Last Preventive Health Checkup <span className="field-hint">(months ago, optional)</span></label>
+                            <select className="form-input" value={wellness.lastCheckupMonths} onChange={(event) => updateWellness('lastCheckupMonths', event.target.value)}>
+                                <option value="">-- Prefer not to say / Not set --</option>
+                                <option value="3">Within last 3 months</option>
+                                <option value="6">Within last 6 months</option>
+                                <option value="12">Within last 12 months</option>
+                                <option value="24">1–2 years ago</option>
+                                <option value="36">Over 2 years ago</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="form-section">
+                        <h2 className="section-title">Lifestyle &amp; Daily Wellness Habits</h2>
+                        <p className="section-description">Voluntary everyday habits encrypted in your profile.</p>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>Average Sleep (hours/night)</label>
+                                <input type="number" min="1" max="16" step="0.5" placeholder="e.g. 7.5" className="form-input" value={wellness.sleepHours} onChange={(event) => updateWellness('sleepHours', event.target.value)} />
+                            </div>
+                            <div className="form-group">
+                                <label>Exercise Frequency (days/week)</label>
+                                <input type="number" min="0" max="7" step="1" placeholder="e.g. 4" className="form-input" value={wellness.exerciseDays} onChange={(event) => updateWellness('exerciseDays', event.target.value)} />
+                            </div>
+                        </div>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>Daily Hydration (liters/day)</label>
+                                <input type="number" min="0" max="10" step="0.25" placeholder="e.g. 2.5" className="form-input" value={wellness.hydrationLiters} onChange={(event) => updateWellness('hydrationLiters', event.target.value)} />
+                            </div>
+                            <div className="form-group">
+                                <label>Diet Quality</label>
+                                <select className="form-input" value={wellness.dietQuality} onChange={(event) => updateWellness('dietQuality', event.target.value)}>
+                                    <option value="">-- Select Diet Quality --</option>
+                                    <option value="Balanced / Whole Foods">Balanced / Whole Foods</option>
+                                    <option value="Mostly Home-Cooked">Mostly Home-Cooked</option>
+                                    <option value="Mixed (Moderate Processed)">Mixed (Moderate Processed)</option>
+                                    <option value="Frequent Junk / High Sugar">Frequent Junk / High Sugar</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label>Smoking / Alcohol Habits</label>
+                                <select className="form-input" value={wellness.smokingAlcohol} onChange={(event) => updateWellness('smokingAlcohol', event.target.value)}>
+                                    <option value="">-- Select Status --</option>
+                                    <option value="None (No smoking or alcohol)">None (No smoking or alcohol)</option>
+                                    <option value="Occasional alcohol only">Occasional alcohol only</option>
+                                    <option value="Former smoker / rare alcohol">Former smoker / rare alcohol</option>
+                                    <option value="Regular alcohol or light smoker">Regular alcohol or light smoker</option>
+                                    <option value="Regular smoker">Regular smoker</option>
+                                </select>
+                            </div>
+                            <div className="form-group">
+                                <label>Stress &amp; Mental Well-being</label>
+                                <select className="form-input" value={wellness.stressLevel} onChange={(event) => updateWellness('stressLevel', event.target.value)}>
+                                    <option value="">-- Select Stress Level --</option>
+                                    <option value="Low (Calm & rested)">Low (Calm &amp; rested)</option>
+                                    <option value="Moderate (Manageable)">Moderate (Manageable)</option>
+                                    <option value="Elevated (Often stressed)">Elevated (Often stressed)</option>
+                                    <option value="High (Burnout / anxious)">High (Burnout / anxious)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="form-section">
                         <h2 className="section-title">Emergency Contact</h2>
                         <p className="section-description">Who should doctors call if you are unconscious or unable to speak?</p>
 
@@ -395,9 +577,15 @@ export function EditProfilePage({ user, token, logout }) {
 
                     <div className="form-actions">
                         <button className="btn-primary save-btn" onClick={handleSave} disabled={saving}>
-                            {saving ? 'Saving...' : 'Save Health Profile'}
+                            {saving ? 'Saving...' : isOnboarding ? 'Save & Continue to Dashboard' : 'Save Health Profile'}
                         </button>
-                        <Link to="/dashboard" className="btn-secondary cancel-btn">Cancel</Link>
+                        {isOnboarding ? (
+                            <button type="button" className="btn-secondary cancel-btn" onClick={() => navigate('/dashboard', { replace: true })}>
+                                Skip &amp; Fill Later
+                            </button>
+                        ) : (
+                            <Link to="/dashboard" className="btn-secondary cancel-btn">Cancel</Link>
+                        )}
                     </div>
                 </div>
             </div>
