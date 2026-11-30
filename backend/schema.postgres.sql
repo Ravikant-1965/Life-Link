@@ -153,3 +153,30 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_threads_user_id ON chat_threads(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_chat_id ON chat_messages(chat_id);
+
+CREATE TABLE IF NOT EXISTS health_rooms (
+    id               SERIAL PRIMARY KEY,
+    room_code        TEXT NOT NULL UNIQUE,
+    title            TEXT NOT NULL DEFAULT 'Health Challenge Room',
+    creator_user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    max_members      INTEGER NOT NULL DEFAULT 4,
+    status           TEXT NOT NULL DEFAULT 'waiting',
+    created_at       TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    completed_at     TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS health_room_members (
+    id                      SERIAL PRIMARY KEY,
+    room_id                 INTEGER NOT NULL REFERENCES health_rooms(id) ON DELETE CASCADE,
+    user_id                 INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    total_score             DOUBLE PRECISION,
+    rank                    INTEGER,
+    private_breakdown_json  TEXT DEFAULT '{}',
+    aqi_snapshot            TEXT DEFAULT '',
+    joined_at               TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (room_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_health_rooms_code ON health_rooms(room_code);
+CREATE INDEX IF NOT EXISTS idx_health_room_members_room_id ON health_room_members(room_id);
+CREATE INDEX IF NOT EXISTS idx_health_room_members_user_id ON health_room_members(user_id);

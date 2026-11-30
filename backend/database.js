@@ -246,6 +246,36 @@ async function initDatabase() {
         )
     `);
 
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS health_rooms (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_code        TEXT NOT NULL UNIQUE,
+            title            TEXT NOT NULL DEFAULT 'Health Challenge Room',
+            creator_user_id  INTEGER NOT NULL,
+            max_members      INTEGER NOT NULL DEFAULT 4,
+            status           TEXT NOT NULL DEFAULT 'waiting',
+            created_at       TEXT DEFAULT (datetime('now')),
+            completed_at     TEXT,
+            FOREIGN KEY (creator_user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    `);
+
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS health_room_members (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_id                 INTEGER NOT NULL,
+            user_id                 INTEGER NOT NULL,
+            total_score             REAL,
+            rank                    INTEGER,
+            private_breakdown_json  TEXT DEFAULT '{}',
+            aqi_snapshot            TEXT DEFAULT '',
+            joined_at               TEXT DEFAULT (datetime('now')),
+            UNIQUE (room_id, user_id),
+            FOREIGN KEY (room_id) REFERENCES health_rooms(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    `);
+
     console.log('All local SQLite database tables are ready!');
     const existingCols = new Set(db.prepare('PRAGMA table_info(profiles)').all().map((c) => c.name));
     for (const col of PROFILE_WELLNESS_COLUMNS) {

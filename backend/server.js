@@ -1517,6 +1517,260 @@ app.post('/api/chats/:id/messages', checkPatientAuth, async (req, res) => {
 });
 
 // ==============================================================================
+// HEALTH ROOMS (MULTIPLAYER WELLNESS LOBBY & LEADERBOARD)
+// ==============================================================================
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateHealthRoomCode() {
+    const bytes = crypto.randomBytes(6);
+    let suffix = '';
+    for (let i = 0; i < 6; i++) {
+        suffix += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+    }
+    return `HLTH-${suffix}`;
+}
+
+function normalizeRoomCode(rawCode = '') {
+    return String(rawCode).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+async function buildHealthRoomPayload(db, room, currentUserId) {
+    const rows = await db.prepare(`
+        SELECT
+            m.user_id,
+            u.name,
+            m.total_score,
+            m.rank,
+            m.private_breakdown_json,
+            m.aqi_snapshot,
+            m.joined_at
+        FROM health_room_members m
+        INNER JOIN users u ON u.id = m.user_id
+        WHERE m.room_id = ?
+        ORDER BY CASE WHEN m.rank IS NULL THEN 1 ELSE 0 END, m.rank ASC, m.id ASC
+    `).all(room.id);
+
+    const selfRow = rows.find((r) => Number(r.user_id) === Number(currentUserId));
+    const isMember = Boolean(selfRow);
+    const isHost = Number(room.creator_user_id) === Number(currentUserId);
+    const memberCount = rows.length;
+    const isFull = memberCount >= Number(room.max_members);
+
+    let myPrivateBreakdown = null;
+    if (selfRow?.private_breakdown_json && selfRow.private_breakdown_json !== '{}') {
+        try {
+            myPrivateBreakdown = JSON.parse(selfRow.private_breakdown_json);
+        } catch (_e) {
+            myPrivateBreakdown = null;
+        }
+    }
+
+    // Strict privacy: only Name, Rank, and Total Score are visible to other members
+    const publicMembers = isMember
+        ? rows.map((r) => ({
+            userId: Number(r.user_id),
+            name: r.name,
+            isHost: Number(r.user_id) === Number(room.creator_user_id),
+            isSelf: Number(r.user_id) === Number(currentUserId),
+            rank: r.rank !== null && r.rank !== undefined ? Number(r.rank) : null,
+            totalScore: r.total_score !== null && r.total_score !== undefined ? Number(r.total_score) : null,
+            joinedAt: r.joined_at
+        }))
+        : [];
+
+    return {
+        id: Number(room.id),
+        roomCode: room.room_code,
+        title: room.title,
+        status: room.status,
+        maxMembers: Number(room.max_members),
+        memberCount,
+        isHost,
+        isMember,
+        isFull,
+        canJoin: !isMember && room.status === 'waiting' && !isFull,
+        canStart: isHost && room.status === 'waiting' && memberCount >= 1,
+        invitePath: `/health-room/${room.room_code}`,
+        createdAt: room.created_at,
+        completedAt: room.completed_at || null,
+        members: publicMembers,
+        myPrivateBreakdown,
+        myAqiSnapshot: selfRow?.aqi_snapshot || ''
+    };
+}
+
+// 1. Create a new Health Room (creator automatically joins as Member #1)
+app.post('/api/health-rooms', checkPatientAuth, async (req, res) => {
+    try {
+        const parsedMax = parseInt(req.body?.maxMembers, 10);
+        const maxMembers = Number.isFinite(parsedMax) ? Math.min(10, Math.max(1, parsedMax)) : 4;
+        const rawTitle = sanitizeOptionalText(req.body?.title, 60);
+        const title = rawTitle || 'Health Challenge Room';
+
+        const db = getDb();
+        let roomCode = generateHealthRoomCode();
+        while (await db.prepare('SELECT id FROM health_rooms WHERE room_code = ?').get(roomCode)) {
+            roomCode = generateHealthRoomCode();
+        }
+
+        const insertRoom = await db.prepare(`
+            INSERT INTO health_rooms (room_code, title, creator_user_id, max_members, status)
+            VALUES (?, ?, ?, ?, 'waiting')
+        `).run(roomCode, title, req.userId, maxMembers);
+
+        const roomId = insertRoom.lastInsertRowid;
+
+        await db.prepare(`
+            INSERT INTO health_room_members (room_id, user_id)
+            VALUES (?, ?)
+        `).run(roomId, req.userId);
+
+        const createdRoom = await db.prepare('SELECT * FROM health_rooms WHERE id = ?').get(roomId);
+        const room = await buildHealthRoomPayload(db, createdRoom, req.userId);
+
+        res.status(201).send({
+            success: true,
+            roomCode,
+            invitePath: `/health-room/${roomCode}`,
+            room
+        });
+    } catch (error) {
+        console.error('[Health Room Create Error]:', error);
+        res.status(500).send({ message: 'Failed to create Health Room.' });
+    }
+});
+
+// 2. List user's active and past Health Rooms
+app.get('/api/health-rooms', checkPatientAuth, async (req, res) => {
+    try {
+        const db = getDb();
+        const rooms = await db.prepare(`
+            SELECT
+                r.id,
+                r.room_code,
+                r.title,
+                r.creator_user_id,
+                r.max_members,
+                r.status,
+                r.created_at,
+                r.completed_at,
+                self.rank AS my_rank,
+                self.total_score AS my_score
+            FROM health_rooms r
+            INNER JOIN health_room_members self
+                ON self.room_id = r.id AND self.user_id = ?
+            ORDER BY r.id DESC
+            LIMIT 30
+        `).all(req.userId);
+
+        const list = [];
+        for (const r of rooms) {
+            const countRow = await db.prepare('SELECT COUNT(*) AS cnt FROM health_room_members WHERE room_id = ?').get(r.id);
+            const winnerRow = r.status === 'completed'
+                ? await db.prepare(`
+                    SELECT u.name, m.total_score
+                    FROM health_room_members m
+                    INNER JOIN users u ON u.id = m.user_id
+                    WHERE m.room_id = ? AND m.rank = 1
+                    LIMIT 1
+                `).get(r.id)
+                : null;
+
+            list.push({
+                id: Number(r.id),
+                roomCode: r.room_code,
+                title: r.title,
+                status: r.status,
+                maxMembers: Number(r.max_members),
+                memberCount: Number(countRow?.cnt || 0),
+                isHost: Number(r.creator_user_id) === Number(req.userId),
+                myRank: r.my_rank !== null && r.my_rank !== undefined ? Number(r.my_rank) : null,
+                myScore: r.my_score !== null && r.my_score !== undefined ? Number(r.my_score) : null,
+                winnerName: winnerRow?.name || null,
+                winnerScore: winnerRow?.total_score !== null && winnerRow?.total_score !== undefined
+                    ? Number(winnerRow.total_score)
+                    : null,
+                createdAt: r.created_at,
+                completedAt: r.completed_at || null
+            });
+        }
+
+        res.send({ rooms: list });
+    } catch (error) {
+        console.error('[Health Rooms List Error]:', error);
+        res.status(500).send({ message: 'Failed to load Health Rooms history.' });
+    }
+});
+
+// 3. Get live state / leaderboard of a specific Health Room
+app.get('/api/health-rooms/:code', checkPatientAuth, async (req, res) => {
+    try {
+        const code = normalizeRoomCode(req.params.code);
+        if (!code) {
+            return res.status(400).send({ message: 'Invalid room code.' });
+        }
+
+        const db = getDb();
+        const roomRow = await db.prepare('SELECT * FROM health_rooms WHERE room_code = ?').get(code);
+        if (!roomRow) {
+            return res.status(404).send({ message: 'Health Room not found. Please check the Room ID.' });
+        }
+
+        const room = await buildHealthRoomPayload(db, roomRow, req.userId);
+        res.send({ room });
+    } catch (error) {
+        console.error('[Health Room Fetch Error]:', error);
+        res.status(500).send({ message: 'Failed to load Health Room.' });
+    }
+});
+
+// 4. Join an existing Health Room via Room ID or invite link
+app.post('/api/health-rooms/:code/join', checkPatientAuth, async (req, res) => {
+    try {
+        const code = normalizeRoomCode(req.params.code);
+        if (!code) {
+            return res.status(400).send({ message: 'A valid Room ID is required.' });
+        }
+
+        const db = getDb();
+        const roomRow = await db.prepare('SELECT * FROM health_rooms WHERE room_code = ?').get(code);
+        if (!roomRow) {
+            return res.status(404).send({ message: 'Health Room not found. Double-check the Room ID.' });
+        }
+
+        const existingMember = await db.prepare(
+            'SELECT id FROM health_room_members WHERE room_id = ? AND user_id = ?'
+        ).get(roomRow.id, req.userId);
+
+        if (existingMember) {
+            const room = await buildHealthRoomPayload(db, roomRow, req.userId);
+            return res.send({ success: true, alreadyJoined: true, room });
+        }
+
+        if (roomRow.status !== 'waiting') {
+            return res.status(409).send({ message: 'This Health Room has already started or completed.' });
+        }
+
+        const countRow = await db.prepare('SELECT COUNT(*) AS cnt FROM health_room_members WHERE room_id = ?').get(roomRow.id);
+        if (Number(countRow?.cnt || 0) >= Number(roomRow.max_members)) {
+            return res.status(409).send({ message: 'This Health Room is already full.' });
+        }
+
+        await db.prepare(`
+            INSERT INTO health_room_members (room_id, user_id)
+            VALUES (?, ?)
+        `).run(roomRow.id, req.userId);
+
+        const room = await buildHealthRoomPayload(db, roomRow, req.userId);
+        res.send({ success: true, alreadyJoined: false, room });
+    } catch (error) {
+        console.error('[Health Room Join Error]:', error);
+        res.status(500).send({ message: 'Failed to join Health Room.' });
+    }
+});
+
+// ==============================================================================
 // CLOUDFLARE R2 MEDICAL DOCUMENT STORAGE ROUTES
 // ==============================================================================
 

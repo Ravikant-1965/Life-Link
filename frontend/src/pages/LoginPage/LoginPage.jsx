@@ -4,10 +4,11 @@
 // without requiring the user to explicitly select their role up front.
 // ============================================================
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api';
 import { RegisterChoiceModal } from '../../components/RegisterChoiceModal/RegisterChoiceModal';
+import { consumePendingAuthRedirect, setPendingAuthRedirect } from '../../utils/authRedirect';
 import '../RegisterPage/RegisterPage.css';
 
 export function LoginPage({ login, loginDoctor }) {
@@ -27,6 +28,13 @@ export function LoginPage({ login, loginDoctor }) {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const healthId = searchParams.get('healthId');
+    const redirectParam = searchParams.get('redirect');
+
+    useEffect(() => {
+        if (redirectParam) {
+            setPendingAuthRedirect(redirectParam);
+        }
+    }, [redirectParam]);
 
     const handleLogin = async () => {
         if (!email || !password) {
@@ -40,8 +48,9 @@ export function LoginPage({ login, loginDoctor }) {
         try {
             // Step 1: Attempt Patient Login first
             const patientRes = await api.post('/api/login', { email, password });
+            const targetAfterLogin = consumePendingAuthRedirect(redirectParam) || '/dashboard';
             login(patientRes.data.user, patientRes.data.token);
-            navigate('/dashboard');
+            navigate(targetAfterLogin, { replace: true });
             return;
         } catch (patientErr) {
             const patientStatus = patientErr.response?.status;

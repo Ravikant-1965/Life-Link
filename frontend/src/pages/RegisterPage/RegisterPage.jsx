@@ -5,11 +5,14 @@
 // ============================================================
 
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../../api'
+import { getPendingAuthRedirect } from '../../utils/authRedirect'
 import './RegisterPage.css'
 
 export function RegisterPage({ login }) {
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getPendingAuthRedirect(searchParams.get('redirect'));
 
   // Form field states
   const [name,            setName]            = useState('');
@@ -44,8 +47,11 @@ export function RegisterPage({ login }) {
       const response = await api.post('/api/register', { name, email, password });
 
       if (response.data?.token && response.data?.user && typeof login === 'function') {
+        const nextUrl = redirectTarget
+          ? `/edit-profile?onboarding=true&redirect=${encodeURIComponent(redirectTarget)}`
+          : '/edit-profile?onboarding=true';
         login(response.data.user, response.data.token);
-        navigate('/edit-profile?onboarding=true', { replace: true });
+        navigate(nextUrl, { replace: true });
         return;
       }
 

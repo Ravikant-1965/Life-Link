@@ -12,6 +12,7 @@ import { DoctorLoginPage } from './pages/DoctorLoginPage/DoctorLoginPage';
 import { DoctorRegisterPage } from './pages/DoctorRegisterPage/DoctorRegisterPage';
 import { ForgotPasswordPage } from './pages/LoginPage/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/LoginPage/ResetPasswordPage';
+import { HealthRoomPage } from './pages/HealthRoomPage/HealthRoomPage';
 import { NetworkStatusBanner } from './components/NetworkStatusBanner/NetworkStatusBanner';
 import { syncAllPendingData } from './utils/offlineStorage';
 import api from './api';
@@ -147,6 +148,8 @@ function App() {
             <Route path="dashboard" element={<DashboardPage user={user} token={token} logout={logout} />} />
             <Route path="edit-profile" element={<EditProfilePage user={user} token={token} logout={logout} />} />
             <Route path="access-log" element={<AccessLogPage user={user} token={token} logout={logout} />} />
+            <Route path="health-room" element={<HealthRoomPage user={user} token={token} />} />
+            <Route path="health-room/:code" element={<HealthRoomPage user={user} token={token} />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

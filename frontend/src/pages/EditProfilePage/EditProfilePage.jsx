@@ -6,6 +6,7 @@ import {
     getEmergencyCardOffline,
     savePendingProfileUpdate
 } from '../../utils/offlineStorage';
+import { consumePendingAuthRedirect, getPendingAuthRedirect } from '../../utils/authRedirect';
 import './EditProfilePage.css';
 
 const DEFAULT_WELLNESS = {
@@ -71,6 +72,12 @@ function UploadPreviewGrid({ items, title, onRemove }) {
 export function EditProfilePage({ user, token, logout }) {
     const [searchParams] = useSearchParams();
     const isOnboarding = searchParams.get('onboarding') === 'true';
+    const redirectParam = searchParams.get('redirect');
+    const pendingRedirect = getPendingAuthRedirect(redirectParam);
+    const finishOnboarding = () => {
+        const dest = consumePendingAuthRedirect(redirectParam) || '/dashboard';
+        navigate(dest, { replace: true });
+    };
 
     const [fullName, setFullName] = useState(user?.name || '');
     const [dateOfBirth, setDateOfBirth] = useState('');
@@ -268,7 +275,7 @@ export function EditProfilePage({ user, token, logout }) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             setSaving(false);
             setTimeout(() => {
-                navigate('/dashboard');
+                finishOnboarding();
             }, 1800);
             return;
         }
@@ -290,7 +297,7 @@ export function EditProfilePage({ user, token, logout }) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
 
             setTimeout(() => {
-                navigate('/dashboard');
+                finishOnboarding();
             }, 1500);
         } catch (requestError) {
             // Fallback to offline queue if network drops mid-save
@@ -298,7 +305,7 @@ export function EditProfilePage({ user, token, logout }) {
             setSuccess('Saved offline! Server was unreachable, changes queued to sync automatically.');
             window.scrollTo({ top: 0, behavior: 'smooth' });
             setTimeout(() => {
-                navigate('/dashboard');
+                finishOnboarding();
             }, 1800);
         }
 
@@ -320,7 +327,7 @@ export function EditProfilePage({ user, token, logout }) {
                 </Link>
                 <div className="nav-right">
                     {isOnboarding ? (
-                        <button type="button" className="nav-skip-btn" onClick={() => navigate('/dashboard', { replace: true })}>
+                        <button type="button" className="nav-skip-btn" onClick={finishOnboarding}>
                             Skip &amp; Fill Later
                         </button>
                     ) : (
@@ -342,9 +349,9 @@ export function EditProfilePage({ user, token, logout }) {
                         <button
                             type="button"
                             className="btn-secondary skip-onboarding-btn"
-                            onClick={() => navigate('/dashboard', { replace: true })}
+                            onClick={finishOnboarding}
                         >
-                            Skip &amp; Fill Later →
+                            {pendingRedirect ? 'Skip & Join Health Room →' : 'Skip & Fill Later →'}
                         </button>
                     </div>
                 )}
@@ -580,8 +587,8 @@ export function EditProfilePage({ user, token, logout }) {
                             {saving ? 'Saving...' : isOnboarding ? 'Save & Continue to Dashboard' : 'Save Health Profile'}
                         </button>
                         {isOnboarding ? (
-                            <button type="button" className="btn-secondary cancel-btn" onClick={() => navigate('/dashboard', { replace: true })}>
-                                Skip &amp; Fill Later
+                            <button type="button" className="btn-secondary cancel-btn" onClick={finishOnboarding}>
+                                {pendingRedirect ? 'Skip & Join Health Room' : 'Skip & Fill Later'}
                             </button>
                         ) : (
                             <Link to="/dashboard" className="btn-secondary cancel-btn">Cancel</Link>
