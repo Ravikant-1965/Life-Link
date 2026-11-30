@@ -685,6 +685,13 @@ export function DashboardPage({ user, token, logout }) {
                             >
                                 <span>Health Data & Records</span>
                             </button>
+                            <Link
+                                to="/health-room"
+                                className="popover-item"
+                                onClick={() => setIsSidebarProfileMenuOpen(false)}
+                            >
+                                <span>Health Room</span>
+                            </Link>
                             <button
                                 className="popover-item"
                                 onClick={() => {
@@ -821,6 +828,9 @@ export function DashboardPage({ user, token, logout }) {
                                     </button>
                                     <Link to="/edit-profile" className="dropdown-link-btn">
                                         Edit Health Profile
+                                    </Link>
+                                    <Link to="/health-room" className="dropdown-link-btn">
+                                        Health Room
                                     </Link>
                                     <Link to="/access-log" className="dropdown-link-btn">
                                         Doctor Access Log

@@ -4,6 +4,27 @@ import api from '../../api';
 import { setPendingAuthRedirect } from '../../utils/authRedirect';
 import './HealthRoomPage.css';
 
+const CATEGORY_META = [
+    { key: 'dailyHabits', title: 'Daily Lifestyle Habits', icon: '🌿' },
+    { key: 'clinicalVitals', title: 'Clinical Metrics & Vitals', icon: '🩺' },
+    { key: 'environmentAndAge', title: 'Environment (AQI) & Age', icon: '🌍' },
+    { key: 'emergencyReadiness', title: 'Emergency & Profile Readiness', icon: '🛡️' }
+];
+
+function formatDateShort(raw) {
+    if (!raw) return '';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function getRankMedal(rank) {
+    if (rank === 1) return '🏆';
+    if (rank === 2) return '🥈';
+    if (rank === 3) return '🥉';
+    return `#${rank}`;
+}
+
 export function HealthRoomPage({ user, token }) {
     const { code: urlRoomCode } = useParams();
     const navigate = useNavigate();
@@ -18,7 +39,7 @@ export function HealthRoomPage({ user, token }) {
     const [copiedField, setCopiedField] = useState('');
     const [error, setError] = useState('');
 
-    // Require patient authentication; save invite path so login/register brings them back here
+    // Require patient authentication; save invite path so login/register returns user here
     if (!user || !token) {
         const targetPath = urlRoomCode ? `/health-room/${urlRoomCode}` : '/health-room';
         setPendingAuthRedirect(targetPath);
@@ -70,7 +91,7 @@ export function HealthRoomPage({ user, token }) {
         }
     }, [urlRoomCode]);
 
-    // Live polling every 2.5 seconds while waiting in lobby
+    // Live polling every 2.5 seconds while waiting or evaluating
     useEffect(() => {
         if (!activeRoom || activeRoom.status === 'completed') return undefined;
         const interval = setInterval(async () => {
@@ -78,6 +99,9 @@ export function HealthRoomPage({ user, token }) {
                 const res = await api.get(`/api/health-rooms/${encodeURIComponent(activeRoom.roomCode)}`, authHeaders);
                 if (res.data?.room) {
                     setActiveRoom(res.data.room);
+                    if (res.data.room.status === 'completed') {
+                        fetchRoomList();
+                    }
                 }
             } catch (_err) {}
         }, 2500);
@@ -152,6 +176,11 @@ export function HealthRoomPage({ user, token }) {
     };
 
     const inviteUrl = activeRoom ? `${window.location.origin}/health-room/${activeRoom.roomCode}` : '';
+    const winners = activeRoom?.status === 'completed'
+        ? (activeRoom.members || []).filter((m) => m.rank === 1)
+        : [];
+    const selfMember = activeRoom?.members?.find((m) => m.isSelf);
+    const breakdown = activeRoom?.myPrivateBreakdown || null;
 
     return (
         <div className="health-room-page">
@@ -161,6 +190,7 @@ export function HealthRoomPage({ user, token }) {
                     <span>Life-Link</span>
                 </Link>
                 <div className="health-room-nav-actions">
+                    <Link to="/edit-profile" className="hr-nav-secondary-btn">Edit My Profile</Link>
                     {activeRoom && (
                         <button
                             type="button"
@@ -179,21 +209,22 @@ export function HealthRoomPage({ user, token }) {
 
             <main className="health-room-container">
                 <header className="health-room-hero">
-                    <span className="hr-kicker">Wellness Challenge</span>
+                    <span className="hr-kicker">Multiplayer Wellness Challenge</span>
                     <h1>Health Room</h1>
                     <p>
-                        Create a room, invite friends via Room ID or link, and compare overall wellness scores privately — only display names, ranks, and scores are shared.
+                        Compare your overall wellness, lifestyle habits, vitals, and live city AQI with friends. Only display names, ranks, and total scores appear on the leaderboard—your medical records stay 100% private.
                     </p>
                 </header>
 
                 {error && <div className="hr-error-banner">{error}</div>}
                 {loadingRoom && <div className="hr-loading-box">Loading Health Room...</div>}
 
+                {/* HUB: CREATE OR JOIN ROOM */}
                 {!activeRoom && !loadingRoom && (
                     <div className="hr-hub-grid">
                         <form className="hr-card" onSubmit={handleCreateRoom}>
                             <h2>Create a Health Room</h2>
-                            <p className="hr-card-desc">You are automatically added as Member #1.</p>
+                            <p className="hr-card-desc">You are automatically added as Member #1 (works with 1 player too for solo testing).</p>
 
                             <label className="hr-label">
                                 Room Name <span className="hr-hint">(optional)</span>
@@ -220,13 +251,13 @@ export function HealthRoomPage({ user, token }) {
                             </label>
 
                             <button type="submit" className="hr-btn-primary" disabled={submitting}>
-                                {submitting ? 'Creating Room...' : 'Create Room'}
+                                {submitting ? 'Creating Room...' : 'Create Health Room'}
                             </button>
                         </form>
 
                         <form className="hr-card" onSubmit={handleJoinByCode}>
                             <h2>Join by Room ID</h2>
-                            <p className="hr-card-desc">Enter a Room ID shared by a friend or paste their invite link code.</p>
+                            <p className="hr-card-desc">Enter the Room ID shared by the creator or open their invite link directly.</p>
 
                             <label className="hr-label">
                                 Room ID
@@ -246,18 +277,23 @@ export function HealthRoomPage({ user, token }) {
                     </div>
                 )}
 
-                {activeRoom && (
+                {/* ACTIVE ROOM: WAITING / EVALUATING LOBBY */}
+                {activeRoom && activeRoom.status !== 'completed' && (
                     <section className="hr-card hr-lobby-card">
                         <div className="hr-lobby-header">
                             <div>
                                 <span className={`hr-status-pill status-${activeRoom.status}`}>
-                                    {activeRoom.status === 'waiting' ? 'Waiting Lobby' : activeRoom.status}
+                                    {activeRoom.status === 'evaluating' ? 'Evaluating Health Profiles...' : 'Waiting Lobby'}
                                 </span>
                                 <h2>{activeRoom.title}</h2>
                                 <p className="hr-card-desc">
                                     Players joined: <strong>{activeRoom.memberCount} / {activeRoom.maxMembers}</strong>
+                                    {activeRoom.isFull && ' • Room is full and ready to start!'}
                                 </p>
                             </div>
+                            <Link to="/edit-profile" className="hr-profile-topup-link">
+                                Update My Health Profile →
+                            </Link>
                         </div>
 
                         <div className="hr-invite-grid">
@@ -272,7 +308,7 @@ export function HealthRoomPage({ user, token }) {
                             </div>
 
                             <div className="hr-invite-box">
-                                <span className="hr-invite-label">Invite Link</span>
+                                <span className="hr-invite-label">Shareable Invite Link</span>
                                 <div className="hr-invite-row">
                                     <span className="hr-invite-url">{inviteUrl}</span>
                                     <button type="button" className="hr-copy-btn" onClick={() => handleCopy('link', inviteUrl)}>
@@ -283,60 +319,213 @@ export function HealthRoomPage({ user, token }) {
                         </div>
 
                         <div className="hr-members-section">
-                            <h3>{activeRoom.status === 'completed' ? 'Leaderboard' : 'Joined Members'}</h3>
+                            <h3>Joined Members ({activeRoom.memberCount}/{activeRoom.maxMembers})</h3>
                             <div className="hr-members-list">
                                 {activeRoom.members.map((m, idx) => (
-                                    <div key={m.userId} className="hr-member-row">
-                                        <span className="hr-member-index">
-                                            #{activeRoom.status === 'completed' && m.rank ? m.rank : idx + 1}
-                                        </span>
+                                    <div key={m.userId} className={`hr-member-row ${m.isSelf ? 'is-self' : ''}`}>
+                                        <span className="hr-member-index">#{idx + 1}</span>
                                         <span className="hr-member-name">
                                             {m.name} {m.isSelf && <em>(You)</em>}
                                         </span>
                                         {m.isHost && <span className="hr-host-badge">Host</span>}
-                                        {activeRoom.status === 'completed' && m.totalScore !== null && (
-                                            <strong className="hr-score-pill">{m.totalScore} / 100</strong>
-                                        )}
+                                        <span className="hr-ready-badge">Ready</span>
                                     </div>
                                 ))}
                             </div>
                         </div>
 
-                        {activeRoom.status === 'waiting' && (
-                            <div className="hr-lobby-footer">
-                                {activeRoom.isHost ? (
-                                    <button
-                                        type="button"
-                                        className="hr-btn-primary"
-                                        disabled={submitting || !activeRoom.canStart}
-                                        onClick={handleStartEvaluation}
-                                    >
-                                        {submitting
-                                            ? 'Evaluating Health Profiles & Live AQI...'
-                                            : activeRoom.isFull
-                                                ? 'Start Health Evaluation'
-                                                : `Start Evaluation Now (${activeRoom.memberCount}/${activeRoom.maxMembers} joined)`}
-                                    </button>
-                                ) : (
-                                    <p className="hr-hint">
-                                        Waiting for the host to start evaluation. Only your Name, Rank, and Total Score will appear on the leaderboard.
-                                    </p>
-                                )}
-                            </div>
-                        )}
-
-                        {activeRoom.status === 'completed' && activeRoom.myPrivateBreakdown && (
-                            <div className="hr-lobby-footer">
-                                <h3>Your Private Health Breakdown</h3>
-                                <p className="hr-card-desc">{activeRoom.myPrivateBreakdown.summary}</p>
-                            </div>
-                        )}
+                        <div className="hr-lobby-footer">
+                            {activeRoom.isHost ? (
+                                <button
+                                    type="button"
+                                    className="hr-btn-primary"
+                                    disabled={submitting || !activeRoom.canStart || activeRoom.status === 'evaluating'}
+                                    onClick={handleStartEvaluation}
+                                >
+                                    {submitting || activeRoom.status === 'evaluating'
+                                        ? 'Analyzing Profiles, Live City AQI & Clinical Reports...'
+                                        : activeRoom.isFull
+                                            ? 'Start Health Evaluation & Rank Members'
+                                            : `Start Evaluation Now (${activeRoom.memberCount}/${activeRoom.maxMembers} joined)`}
+                                </button>
+                            ) : (
+                                <div className="hr-waiting-notice">
+                                    Waiting for the room host to start the evaluation. You can update your profile metrics while waiting!
+                                </div>
+                            )}
+                        </div>
                     </section>
                 )}
 
+                {/* COMPLETED ROOM: LEADERBOARD PODIUM + PRIVATE BREAKDOWN */}
+                {activeRoom && activeRoom.status === 'completed' && (
+                    <div className="hr-results-stack">
+                        {/* WINNER BANNER & PUBLIC LEADERBOARD */}
+                        <section className="hr-card hr-leaderboard-card">
+                            <div className="hr-results-header">
+                                <div>
+                                    <span className="hr-status-pill status-completed">Evaluation Complete</span>
+                                    <h2>{activeRoom.title} — Leaderboard</h2>
+                                    <p className="hr-card-desc">
+                                        Room <code>{activeRoom.roomCode}</code> • {activeRoom.memberCount} participant(s)
+                                        {selfMember && ` • Your Rank: #${selfMember.rank} (${selfMember.totalScore}/100)`}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {winners.length > 0 && (
+                                <div className="hr-winner-banner">
+                                    <div className="hr-winner-trophy">🏆</div>
+                                    <div>
+                                        <div className="hr-winner-kicker">
+                                            {winners.length > 1 ? 'Co-Winners' : 'Health Challenge Winner'}
+                                        </div>
+                                        <div className="hr-winner-name">
+                                            {winners.map((w) => w.name).join(' & ')}
+                                        </div>
+                                        <div className="hr-winner-score">
+                                            Top Score: <strong>{winners[0].totalScore} / 100</strong>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Top 3 Podium Cards */}
+                            {activeRoom.members.length >= 2 && (
+                                <div className="hr-podium-grid">
+                                    {activeRoom.members.slice(0, 3).map((m) => (
+                                        <div key={m.userId} className={`hr-podium-card rank-${m.rank} ${m.isSelf ? 'is-self' : ''}`}>
+                                            <div className="hr-podium-medal">{getRankMedal(m.rank)}</div>
+                                            <div className="hr-podium-name">
+                                                {m.name} {m.isSelf && <span>(You)</span>}
+                                            </div>
+                                            <div className="hr-podium-score">{m.totalScore}<span>/100</span></div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <div className="hr-members-section">
+                                <h3>Final Rankings <span className="hr-hint">(Names, Ranks &amp; Scores Only)</span></h3>
+                                <div className="hr-members-list">
+                                    {activeRoom.members.map((m) => (
+                                        <div key={m.userId} className={`hr-member-row ${m.isSelf ? 'is-self' : ''}`}>
+                                            <span className="hr-member-index">{getRankMedal(m.rank)}</span>
+                                            <span className="hr-member-name">
+                                                {m.name} {m.isSelf && <em>(You)</em>}
+                                            </span>
+                                            {m.isHost && <span className="hr-host-badge">Host</span>}
+                                            <strong className="hr-score-pill">{m.totalScore} / 100</strong>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* PRIVATE HEALTH BREAKDOWN (SELF ONLY) */}
+                        {breakdown && (
+                            <section className="hr-card hr-private-card">
+                                <div className="hr-private-header">
+                                    <div>
+                                        <span className="hr-private-lock-pill">🔒 Private to You Only — Hidden from Other Members</span>
+                                        <h2>Your Detailed Score Breakdown</h2>
+                                    </div>
+                                    <div className="hr-total-badge">
+                                        {breakdown.finalScore}<span>/100</span>
+                                    </div>
+                                </div>
+
+                                <p className="hr-ai-summary">{breakdown.summary}</p>
+
+                                {/* Key Metric Chips */}
+                                <div className="hr-metrics-chips">
+                                    {breakdown.metrics?.ageYears !== null && breakdown.metrics?.ageYears !== undefined && (
+                                        <span className="hr-metric-chip">Age: <strong>{breakdown.metrics.ageYears} yrs</strong></span>
+                                    )}
+                                    {breakdown.metrics?.bmi !== null && breakdown.metrics?.bmi !== undefined && (
+                                        <span className="hr-metric-chip">BMI: <strong>{breakdown.metrics.bmi} kg/m²</strong></span>
+                                    )}
+                                    {breakdown.metrics?.aqi && (
+                                        <span className="hr-metric-chip aqi-chip">
+                                            Live AQI ({breakdown.metrics.aqi.resolvedCity}): <strong>{breakdown.metrics.aqi.averageAqi} ({breakdown.metrics.aqi.category})</strong>
+                                        </span>
+                                    )}
+                                    {typeof breakdown.clinicalAdjustment === 'number' && breakdown.clinicalAdjustment !== 0 && (
+                                        <span className="hr-metric-chip">
+                                            AI Clinical Adjustment: <strong>{breakdown.clinicalAdjustment > 0 ? `+${breakdown.clinicalAdjustment}` : breakdown.clinicalAdjustment} pts</strong>
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* 4 Category Score Cards */}
+                                <div className="hr-categories-grid">
+                                    {CATEGORY_META.map(({ key, title, icon }) => {
+                                        const cat = breakdown.categories?.[key];
+                                        if (!cat) return null;
+                                        const pct = cat.max > 0 ? Math.min(100, Math.round((cat.score / cat.max) * 100)) : 0;
+                                        return (
+                                            <div key={key} className="hr-category-card">
+                                                <div className="hr-category-top">
+                                                    <span className="hr-category-title">{icon} {title}</span>
+                                                    <strong className="hr-category-score">{cat.score} / {cat.max}</strong>
+                                                </div>
+                                                <div className="hr-progress-track">
+                                                    <div className="hr-progress-fill" style={{ width: `${pct}%` }} />
+                                                </div>
+                                                <div className="hr-param-list">
+                                                    {(cat.items || []).map((item) => (
+                                                        <div key={item.label} className="hr-param-row">
+                                                            <span className="hr-param-name">{item.label}</span>
+                                                            <span className="hr-param-detail">{item.detail}</span>
+                                                            <span className="hr-param-pts">{item.score}/{item.max}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Strengths, Recommendations & Missing Fields */}
+                                <div className="hr-insights-grid">
+                                    <div className="hr-insight-box strengths">
+                                        <h3>Your Strengths</h3>
+                                        <ul>
+                                            {(breakdown.strengths || []).map((s, idx) => (
+                                                <li key={idx}>{s}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                    <div className="hr-insight-box recommendations">
+                                        <h3>Personalized Suggestions</h3>
+                                        <ul>
+                                            {(breakdown.recommendations || []).map((rec, idx) => (
+                                                <li key={idx}>{rec}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                {Array.isArray(breakdown.missingFields) && breakdown.missingFields.length > 0 && (
+                                    <div className="hr-missing-box">
+                                        <div>
+                                            <strong>Unfilled Profile Metrics ({breakdown.missingFields.length}):</strong>{' '}
+                                            <span>{breakdown.missingFields.join(', ')}</span>
+                                        </div>
+                                        <Link to="/edit-profile" className="hr-copy-btn">
+                                            Add in Edit Profile →
+                                        </Link>
+                                    </div>
+                                )}
+                            </section>
+                        )}
+                    </div>
+                )}
+
+                {/* HISTORY LIST WHEN ON HUB */}
                 {!activeRoom && pastRooms.length > 0 && (
                     <section className="hr-history-section">
-                        <h2>Your Health Rooms</h2>
+                        <h2>Active &amp; Past Health Rooms</h2>
                         <div className="hr-history-list">
                             {pastRooms.map((r) => (
                                 <div
@@ -348,6 +537,9 @@ export function HealthRoomPage({ user, token }) {
                                         <strong>{r.title}</strong>
                                         <div className="hr-history-meta">
                                             <code>{r.roomCode}</code> • {r.memberCount}/{r.maxMembers} players • {r.status}
+                                            {r.myRank && ` • Your Rank: #${r.myRank} (${r.myScore}/100)`}
+                                            {r.winnerName && ` • Winner: ${r.winnerName}`}
+                                            {r.createdAt && ` • ${formatDateShort(r.createdAt)}`}
                                         </div>
                                     </div>
                                     <span className="hr-history-open">Open →</span>
