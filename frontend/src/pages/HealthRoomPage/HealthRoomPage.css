@@ -647,13 +647,89 @@
   color: #78350f;
 }
 
+.hr-results-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hr-share-card-btn {
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: none;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hr-share-card-btn:hover {
+  background: #018ABE;
+}
+
+.hr-share-card-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .hr-history-section {
   margin-top: 32px;
 }
 
-.hr-history-section h2 {
-  font-size: 1.2rem;
+.hr-history-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 14px;
+}
+
+.hr-history-header h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.hr-history-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.hr-filter-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hr-filter-pill.active {
+  background: #018ABE;
+  border-color: #018ABE;
+  color: #ffffff;
+}
+
+.hr-history-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.hr-history-rank-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .hr-history-list {

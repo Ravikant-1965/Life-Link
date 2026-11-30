@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import api from '../../api';
 import { setPendingAuthRedirect } from '../../utils/authRedirect';
+import { shareOrDownloadLeaderboardCard } from '../../utils/leaderboardCard';
 import './HealthRoomPage.css';
 
 const CATEGORY_META = [
@@ -37,6 +38,8 @@ export function HealthRoomPage({ user, token }) {
     const [loadingRoom, setLoadingRoom] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [copiedField, setCopiedField] = useState('');
+    const [shareStatus, setShareStatus] = useState('');
+    const [historyFilter, setHistoryFilter] = useState('all');
     const [error, setError] = useState('');
 
     // Require patient authentication; save invite path so login/register returns user here
@@ -172,6 +175,25 @@ export function HealthRoomPage({ user, token }) {
             setError(err.response?.data?.message || 'Failed to run Health Room evaluation.');
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const handleShareWinnerCard = async () => {
+        if (!activeRoom) return;
+        setShareStatus('generating');
+        try {
+            const outcome = await shareOrDownloadLeaderboardCard(activeRoom);
+            if (outcome === 'shared') {
+                setShareStatus('Shared PNG Card!');
+            } else if (outcome === 'downloaded') {
+                setShareStatus('Downloaded PNG Card!');
+            } else {
+                setShareStatus('');
+            }
+            setTimeout(() => setShareStatus(''), 2500);
+        } catch (_err) {
+            setShareStatus('');
+            setError('Unable to generate the PNG leaderboard card.');
         }
     };
 
@@ -371,6 +393,17 @@ export function HealthRoomPage({ user, token }) {
                                         {selfMember && ` • Your Rank: #${selfMember.rank} (${selfMember.totalScore}/100)`}
                                     </p>
                                 </div>
+                                <button
+                                    type="button"
+                                    className="hr-share-card-btn"
+                                    disabled={shareStatus === 'generating'}
+                                    onClick={handleShareWinnerCard}
+                                    title="Download or share a privacy-safe PNG winner card"
+                                >
+                                    {shareStatus === 'generating'
+                                        ? 'Generating PNG...'
+                                        : shareStatus || 'Share / Download PNG Card'}
+                                </button>
                             </div>
 
                             {winners.length > 0 && (
@@ -525,26 +558,54 @@ export function HealthRoomPage({ user, token }) {
                 {/* HISTORY LIST WHEN ON HUB */}
                 {!activeRoom && pastRooms.length > 0 && (
                     <section className="hr-history-section">
-                        <h2>Active &amp; Past Health Rooms</h2>
+                        <div className="hr-history-header">
+                            <h2>Active &amp; Past Health Rooms</h2>
+                            <div className="hr-history-filters">
+                                {[
+                                    ['all', 'All'],
+                                    ['completed', 'Completed'],
+                                    ['waiting', 'Waiting']
+                                ].map(([val, label]) => (
+                                    <button
+                                        key={val}
+                                        type="button"
+                                        className={`hr-filter-pill ${historyFilter === val ? 'active' : ''}`}
+                                        onClick={() => setHistoryFilter(val)}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                         <div className="hr-history-list">
-                            {pastRooms.map((r) => (
-                                <div
-                                    key={r.roomCode}
-                                    className="hr-history-item"
-                                    onClick={() => navigate(`/health-room/${r.roomCode}`)}
-                                >
-                                    <div>
-                                        <strong>{r.title}</strong>
-                                        <div className="hr-history-meta">
-                                            <code>{r.roomCode}</code> • {r.memberCount}/{r.maxMembers} players • {r.status}
-                                            {r.myRank && ` • Your Rank: #${r.myRank} (${r.myScore}/100)`}
-                                            {r.winnerName && ` • Winner: ${r.winnerName}`}
-                                            {r.createdAt && ` • ${formatDateShort(r.createdAt)}`}
+                            {pastRooms
+                                .filter((r) => historyFilter === 'all' || r.status === historyFilter)
+                                .map((r) => (
+                                    <div
+                                        key={r.roomCode}
+                                        className="hr-history-item"
+                                        onClick={() => navigate(`/health-room/${r.roomCode}`)}
+                                    >
+                                        <div>
+                                            <div className="hr-history-title-row">
+                                                <strong>{r.title}</strong>
+                                                {r.myRank && (
+                                                    <span className="hr-history-rank-pill">
+                                                        {getRankMedal(r.myRank)} Rank #{r.myRank} • {r.myScore}/100
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="hr-history-meta">
+                                                <code>{r.roomCode}</code> • {r.memberCount}/{r.maxMembers} players • {r.status}
+                                                {r.winnerName && ` • Winner: ${r.winnerName}`}
+                                                {r.createdAt && ` • ${formatDateShort(r.createdAt)}`}
+                                            </div>
                                         </div>
+                                        <span className="hr-history-open">
+                                            {r.status === 'completed' ? 'View Leaderboard →' : 'Open Lobby →'}
+                                        </span>
                                     </div>
-                                    <span className="hr-history-open">Open →</span>
-                                </div>
-                            ))}
+                                ))}
                         </div>
                     </section>
                 )}
