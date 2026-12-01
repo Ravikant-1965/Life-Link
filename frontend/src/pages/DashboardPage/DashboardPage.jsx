@@ -1242,7 +1242,7 @@ export function DashboardPage({ user, token, logout }) {
                                 </span>
                                 <h1 className="news-feed-title">Health News & Medical Advisories</h1>
                                 <p className="news-feed-desc">
-                                    Real-time health reporting from WHO, BBC Health, KFF Health News, and NIH MedlinePlus that you can discuss directly with Life-Link.
+                                    Real-time health reporting from BBC Health, NYTimes Health, NPR Health, KFF Health News, News-Medical, and WHO that you can discuss directly with Life-Link.
                                 </p>
                             </div>
 
@@ -1304,6 +1304,7 @@ export function DashboardPage({ user, token, logout }) {
                                                             alt={art.title}
                                                             className="news-card-img"
                                                             loading="lazy"
+                                                            referrerPolicy="no-referrer"
                                                             onError={() => {
                                                                 setBrokenImageIds((prev) => {
                                                                     const next = new Set(prev);

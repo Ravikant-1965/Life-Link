@@ -10,10 +10,10 @@ const RSS_FEEDS = [
         url: 'https://feeds.bbci.co.uk/news/health/rss.xml'
     },
     {
-        id: 'who-news',
-        sourceName: 'World Health Organization',
-        defaultCategory: 'Public Health',
-        url: 'https://www.who.int/rss-feeds/news-english.xml'
+        id: 'nyt-health',
+        sourceName: 'The New York Times Health',
+        defaultCategory: 'Medical Research',
+        url: 'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml'
     },
     {
         id: 'kff-health',
@@ -22,18 +22,37 @@ const RSS_FEEDS = [
         url: 'https://kffhealthnews.org/feed/'
     },
     {
+        id: 'npr-health',
+        sourceName: 'NPR Health',
+        defaultCategory: 'Public Health',
+        url: 'https://feeds.npr.org/103537970/rss.xml'
+    },
+    {
+        id: 'news-medical',
+        sourceName: 'News-Medical',
+        defaultCategory: 'Medical Research',
+        url: 'https://www.news-medical.net/syndication.axd?format=rss'
+    },
+    {
+        id: 'who-news',
+        sourceName: 'World Health Organization',
+        defaultCategory: 'Public Health',
+        url: 'https://www.who.int/rss-feeds/news-english.xml'
+    },
+    {
         id: 'medlineplus',
         sourceName: 'MedlinePlus (NIH)',
         defaultCategory: 'Medical Research',
         url: 'https://medlineplus.gov/feeds/whatsnew.xml'
-    },
-    {
-        id: 'google-health',
-        sourceName: 'Google Health News',
-        defaultCategory: 'Medical Research',
-        url: 'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=en-US&gl=US&ceid=US:en'
     }
 ];
+
+const GOOGLE_HEALTH_FALLBACK_FEED = {
+    id: 'google-health',
+    sourceName: 'Google Health News',
+    defaultCategory: 'Medical Research',
+    url: 'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=en-US&gl=US&ceid=US:en'
+};
 
 const CURATED_FALLBACK_ARTICLES = [
     {
@@ -242,14 +261,17 @@ function classifyArticle(title, summary, fallbackCategory = 'Public Health') {
 
 function sanitizeImageUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return '';
-    const decoded = decodeEntities(
+    let decoded = decodeEntities(
         rawUrl
             .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
             .trim()
     );
     if (!/^https?:\/\//i.test(decoded)) return '';
-    if (/(republication-pixel|pixel\.gif|spacer|1x1|doubleclick|googlesyndication|google-analytics|beacon|tracker|\.ico(\?|$)|\.svg(\?|$))/i.test(decoded)) {
+    if (/(republication-pixel|npr-rss-pixel|\/tracking\/|pixel\.|spacer|1x1|doubleclick|googlesyndication|google-analytics|feedburner|beacon|tracker|\.ico(\?|$)|\.svg(\?|$))/i.test(decoded)) {
         return '';
+    }
+    if (decoded.includes('ichef.bbci.co.uk/ace/standard/240/')) {
+        decoded = decoded.replace('/ace/standard/240/', '/ace/standard/624/');
     }
     return decoded;
 }
@@ -455,10 +477,11 @@ async function fetchFromGNews() {
 function deduplicateAndSort(articles) {
     const seenTitles = new Set();
     const seenUrls = new Set();
-    const unique = [];
-
     const sorted = [...articles].sort((a, b) => (b._timestamp || 0) - (a._timestamp || 0));
 
+    // Group deduplicated articles by publisher source (each kept newest-first),
+    // then interleave round-robin so one high-volume feed doesn't crowd out BBC, NYT, NPR, KFF, or WHO.
+    const bySource = new Map();
     for (const art of sorted) {
         const titleKey = art.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 55);
         const urlKey = (art.url || '').toLowerCase();
@@ -469,11 +492,73 @@ function deduplicateAndSort(articles) {
         if (urlKey) seenUrls.add(urlKey);
 
         const { _timestamp, ...publicArticle } = art;
-        unique.push(publicArticle);
-        if (unique.length >= MAX_RETURNED_ARTICLES) break;
+        const srcKey = publicArticle.source || 'Health Feed';
+        if (!bySource.has(srcKey)) bySource.set(srcKey, []);
+        bySource.get(srcKey).push(publicArticle);
+    }
+
+    const unique = [];
+    const queues = [...bySource.values()];
+    let added = true;
+    while (unique.length < MAX_RETURNED_ARTICLES && added) {
+        added = false;
+        for (const queue of queues) {
+            if (queue.length > 0 && unique.length < MAX_RETURNED_ARTICLES) {
+                unique.push(queue.shift());
+                added = true;
+            }
+        }
     }
 
     return unique;
+}
+
+async function fetchArticleOgImage(articleUrl) {
+    if (!articleUrl || articleUrl.includes('news.google.com')) return '';
+    try {
+        const res = await fetch(articleUrl, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (compatible; LifeLink-HealthNews/1.0)',
+                Accept: 'text/html,application/xhtml+xml'
+            },
+            signal: AbortSignal.timeout(3500)
+        });
+        if (!res.ok) return '';
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('text/html')) return '';
+        const html = (await res.text()).slice(0, 65000);
+        const patterns = [
+            /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+            /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+            /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+            /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i
+        ];
+        for (const regex of patterns) {
+            const match = html.match(regex);
+            if (match?.[1]) {
+                const candidate = match[1].startsWith('/') ? new URL(match[1], articleUrl).href : match[1];
+                const clean = sanitizeImageUrl(candidate);
+                if (clean) return clean;
+            }
+        }
+    } catch (_err) {
+        return '';
+    }
+    return '';
+}
+
+async function enrichMissingArticleImages(articles) {
+    const candidates = articles.filter((a) => !a.imageUrl && a.url && !a.url.includes('news.google.com')).slice(0, 8);
+    if (candidates.length === 0) return;
+
+    await Promise.allSettled(
+        candidates.map(async (art) => {
+            const ogImg = await fetchArticleOgImage(art.url);
+            if (ogImg) {
+                art.imageUrl = ogImg;
+            }
+        })
+    );
 }
 
 async function getMedicalNews({ forceRefresh = false } = {}) {
@@ -501,7 +586,7 @@ async function getMedicalNews({ forceRefresh = false } = {}) {
         }
     }
 
-    // Tier 2: Official & public Health/Medical RSS feeds (always $0, zero API key)
+    // Tier 2: Official & publisher Health/Medical RSS feeds (with article photos & direct URLs)
     const feedResults = await Promise.allSettled(RSS_FEEDS.map((feed) => fetchSingleRssFeed(feed)));
     feedResults.forEach((result, idx) => {
         if (result.status === 'fulfilled') {
@@ -510,6 +595,16 @@ async function getMedicalNews({ forceRefresh = false } = {}) {
             console.warn(`[NewsService] ${RSS_FEEDS[idx].id} failed:`, result.reason?.message || result.reason);
         }
     });
+
+    // Only pull Google Health RSS if direct publisher feeds yielded fewer than 10 articles
+    if (collected.length < 10) {
+        try {
+            const fallbackGoogle = await fetchSingleRssFeed(GOOGLE_HEALTH_FALLBACK_FEED);
+            collected.push(...fallbackGoogle);
+        } catch (err) {
+            console.warn('[NewsService] google-health fallback failed:', err.message);
+        }
+    }
 
     const finalArticles = deduplicateAndSort(collected);
 
@@ -521,6 +616,9 @@ async function getMedicalNews({ forceRefresh = false } = {}) {
             cached: false
         };
     }
+
+    // Enrich direct-publisher articles (e.g. WHO) that do not embed images in RSS XML
+    await enrichMissingArticleImages(finalArticles);
 
     const payload = {
         articles: finalArticles,
