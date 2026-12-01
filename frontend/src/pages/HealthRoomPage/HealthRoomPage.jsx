@@ -6,10 +6,10 @@ import { shareOrDownloadLeaderboardCard } from '../../utils/leaderboardCard';
 import './HealthRoomPage.css';
 
 const CATEGORY_META = [
-    { key: 'dailyHabits', title: 'Daily Lifestyle Habits', icon: '🌿' },
-    { key: 'clinicalVitals', title: 'Clinical Metrics & Vitals', icon: '🩺' },
-    { key: 'environmentAndAge', title: 'Environment (AQI) & Age', icon: '🌍' },
-    { key: 'emergencyReadiness', title: 'Emergency & Profile Readiness', icon: '🛡️' }
+    { key: 'dailyHabits', title: 'Daily Lifestyle Habits' },
+    { key: 'clinicalVitals', title: 'Clinical Metrics & Vitals' },
+    { key: 'environmentAndAge', title: 'Environment (AQI) & Age' },
+    { key: 'emergencyReadiness', title: 'Emergency & Profile Readiness' }
 ];
 
 function formatDateShort(raw) {
@@ -233,9 +233,6 @@ export function HealthRoomPage({ user, token }) {
                 <header className="health-room-hero">
                     <span className="hr-kicker">Multiplayer Wellness Challenge</span>
                     <h1>Health Room</h1>
-                    <p>
-                        Compare your overall wellness, lifestyle habits, vitals, and live city AQI with friends. Only display names, ranks, and total scores appear on the leaderboard—your medical records stay 100% private.
-                    </p>
                 </header>
 
                 {error && <div className="hr-error-banner">{error}</div>}
@@ -246,7 +243,6 @@ export function HealthRoomPage({ user, token }) {
                     <div className="hr-hub-grid">
                         <form className="hr-card" onSubmit={handleCreateRoom}>
                             <h2>Create a Health Room</h2>
-                            <p className="hr-card-desc">You are automatically added as Member #1 (works with 1 player too for solo testing).</p>
 
                             <label className="hr-label">
                                 Room Name <span className="hr-hint">(optional)</span>
@@ -261,15 +257,18 @@ export function HealthRoomPage({ user, token }) {
                             </label>
 
                             <label className="hr-label">
-                                Number of Players (1–10)
-                                <input
-                                    type="number"
-                                    min={1}
-                                    max={10}
+                                Number of Players
+                                <select
                                     className="hr-input"
                                     value={maxMembers}
                                     onChange={(e) => setMaxMembers(Number(e.target.value))}
-                                />
+                                >
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                                        <option key={num} value={num}>
+                                            {num} {num === 1 ? 'Player' : 'Players'}
+                                        </option>
+                                    ))}
+                                </select>
                             </label>
 
                             <button type="submit" className="hr-btn-primary" disabled={submitting}>
@@ -439,7 +438,7 @@ export function HealthRoomPage({ user, token }) {
                             )}
 
                             <div className="hr-members-section">
-                                <h3>Final Rankings <span className="hr-hint">(Names, Ranks &amp; Scores Only)</span></h3>
+                                <h3>Final Rankings</h3>
                                 <div className="hr-members-list">
                                     {activeRoom.members.map((m) => (
                                         <div key={m.userId} className={`hr-member-row ${m.isSelf ? 'is-self' : ''}`}>
@@ -460,7 +459,7 @@ export function HealthRoomPage({ user, token }) {
                             <section className="hr-card hr-private-card">
                                 <div className="hr-private-header">
                                     <div>
-                                        <span className="hr-private-lock-pill">🔒 Private to You Only — Hidden from Other Members</span>
+                                        <span className="hr-private-lock-pill">Private to You Only — Hidden from Other Members</span>
                                         <h2>Your Detailed Score Breakdown</h2>
                                     </div>
                                     <div className="hr-total-badge">
@@ -492,14 +491,14 @@ export function HealthRoomPage({ user, token }) {
 
                                 {/* 4 Category Score Cards */}
                                 <div className="hr-categories-grid">
-                                    {CATEGORY_META.map(({ key, title, icon }) => {
+                                    {CATEGORY_META.map(({ key, title }) => {
                                         const cat = breakdown.categories?.[key];
                                         if (!cat) return null;
                                         const pct = cat.max > 0 ? Math.min(100, Math.round((cat.score / cat.max) * 100)) : 0;
                                         return (
                                             <div key={key} className="hr-category-card">
                                                 <div className="hr-category-top">
-                                                    <span className="hr-category-title">{icon} {title}</span>
+                                                    <span className="hr-category-title">{title}</span>
                                                     <strong className="hr-category-score">{cat.score} / {cat.max}</strong>
                                                 </div>
                                                 <div className="hr-progress-track">
