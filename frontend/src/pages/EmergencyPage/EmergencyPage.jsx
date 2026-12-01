@@ -528,14 +528,11 @@ export function EmergencyPage({ doctor, doctorToken, logoutDoctor }) {
         <div className="emergency-page">
             <div className="emergency-header">
                 <div className="emergency-header-content">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <BackButton fallbackTo="/" />
-                        <Link to="/" className="emergency-logo">
-                            <img src="/logo_cross.png" alt="Life Link Logo" className="portal-header-logo-icon" />
-                            <span>Life Link Doctor Portal</span>
-                        </Link>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    <Link to="/" className="emergency-logo">
+                        <img src="/logo_cross.png" alt="Life Link Logo" className="portal-header-logo-icon" />
+                        <span>Life Link Doctor Portal</span>
+                    </Link>
+                    <div className="emergency-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                         {patientData && <CircularTimer timeLeft={timeLeft} />}
                         <button
                             type="button"
@@ -610,6 +607,9 @@ export function EmergencyPage({ doctor, doctorToken, logoutDoctor }) {
             )}
 
             <div className="emergency-content">
+                <div className="page-back-row">
+                    <BackButton fallbackTo="/" />
+                </div>
                 <div className="emergency-search-card">
                     <div className="search-card-head">
                         <div>

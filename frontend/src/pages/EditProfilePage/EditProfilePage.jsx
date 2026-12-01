@@ -322,13 +322,10 @@ export function EditProfilePage({ user, token, logout }) {
     return (
         <div className="edit-profile-page">
             <nav className="dashboard-nav">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    {!isOnboarding && <BackButton fallbackTo="/dashboard" />}
-                    <Link to="/dashboard" className="nav-logo-text">
-                        <img src="/logo_cross.png" alt="Life Link Logo" style={{ width: '28px', height: '28px', objectFit: 'contain', verticalAlign: 'middle', marginRight: '8px' }} />
-                        <span>Life Link</span>
-                    </Link>
-                </div>
+                <Link to="/dashboard" className="nav-logo-text">
+                    <img src="/logo_cross.png" alt="Life Link Logo" style={{ width: '28px', height: '28px', objectFit: 'contain', verticalAlign: 'middle', marginRight: '8px' }} />
+                    <span>Life Link</span>
+                </Link>
                 <div className="nav-right">
                     {isOnboarding ? (
                         <button type="button" className="nav-skip-btn" onClick={finishOnboarding}>
@@ -341,6 +338,11 @@ export function EditProfilePage({ user, token, logout }) {
             </nav>
 
             <div className="edit-profile-content">
+                {!isOnboarding && (
+                    <div className="page-back-row">
+                        <BackButton fallbackTo="/dashboard" />
+                    </div>
+                )}
                 {isOnboarding && (
                     <div className="onboarding-banner">
                         <div className="onboarding-banner-text">

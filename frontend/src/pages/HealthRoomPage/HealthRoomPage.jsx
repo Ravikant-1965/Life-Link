@@ -208,25 +208,10 @@ export function HealthRoomPage({ user, token }) {
     return (
         <div className="health-room-page">
             <nav className="health-room-nav">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <BackButton
-                        fallbackTo={activeRoom ? '/health-room' : '/dashboard'}
-                        onClick={() => {
-                            if (activeRoom) {
-                                setActiveRoom(null);
-                                navigate('/health-room');
-                            } else if (window.history.length > 1) {
-                                navigate(-1);
-                            } else {
-                                navigate('/dashboard');
-                            }
-                        }}
-                    />
-                    <Link to="/dashboard" className="health-room-brand">
-                        <img src="/logo_cross.png" alt="Life-Link" />
-                        <span>Life-Link</span>
-                    </Link>
-                </div>
+                <Link to="/dashboard" className="health-room-brand">
+                    <img src="/logo_cross.png" alt="Life-Link" />
+                    <span>Life-Link</span>
+                </Link>
                 <div className="health-room-nav-actions">
                     <Link to="/edit-profile" className="hr-nav-secondary-btn">Edit My Profile</Link>
                     {activeRoom && (
@@ -246,6 +231,21 @@ export function HealthRoomPage({ user, token }) {
             </nav>
 
             <main className="health-room-container">
+                <div className="page-back-row">
+                    <BackButton
+                        fallbackTo={activeRoom ? '/health-room' : '/dashboard'}
+                        onClick={() => {
+                            if (activeRoom) {
+                                setActiveRoom(null);
+                                navigate('/health-room');
+                            } else if (window.history.length > 1) {
+                                navigate(-1);
+                            } else {
+                                navigate('/dashboard');
+                            }
+                        }}
+                    />
+                </div>
                 <header className="health-room-hero">
                     <span className="hr-kicker">Multiplayer Wellness Challenge</span>
                     <h1>Health Room</h1>

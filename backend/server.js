@@ -792,9 +792,35 @@ app.post('/api/visitors/increment', async (_req, res) => {
 // RAG MEDICAL CHATBOT & NEWS ENDPOINTS
 // ==========================================
 
+function isExplicitPersonalHealthQuery(query = '') {
+    if (!query || typeof query !== 'string') return false;
+    const q = ` ${query.toLowerCase().trim()} `;
+
+    const explicitPhrases = [
+        'my health', 'my profile', 'my record', 'my records', 'my history', 'my data', 'my datas',
+        'my medical', 'my allergy', 'my allergies', 'my medication', 'my medications',
+        'my medicine', 'my medicines', 'my drug', 'my drugs', 'my pill', 'my pills',
+        'my blood', 'my condition', 'my conditions', 'my surgery', 'my surgeries',
+        'my document', 'my documents', 'my report', 'my reports', 'my lab', 'my labs',
+        'my scan', 'my scans', 'my file', 'my files', 'my prescription', 'my prescriptions',
+        'my dosage', 'my donor', 'my emergency contact', 'my health id',
+        'emergency summary', 'first responder', 'about me', 'who am i', 'for me',
+        'am i allergic', 'do i have', 'should i take', 'what did my',
+        'uploaded document', 'uploaded file', 'uploaded photo', 'uploaded report'
+    ];
+    if (explicitPhrases.some((phrase) => q.includes(phrase))) {
+        return true;
+    }
+
+    const hasFirstPerson = /\b(my|mine|i|i'm|i am|am i|do i|have i|should i|me|own)\b/i.test(q);
+    const hasRecordTerm = /\b(profile|records?|history|data|datas|allerg(?:y|ies|ic)|medications?|medicines?|pills?|drugs?|prescriptions?|blood|conditions?|surger(?:y|ies)|documents?|reports?|labs?|scans?|files?|chart|card|qr|donor|vitals?)\b/i.test(q);
+    return hasFirstPerson && hasRecordTerm;
+}
+
 function generateMedicalRagResponse(query, user, profile, referenced, patientDocs = []) {
     const q = query.toLowerCase();
     const name = user?.name || 'Patient';
+    const personalQuery = isExplicitPersonalHealthQuery(query);
     const blood = profile?.blood_group || 'Not recorded';
     const allergies = profile?.allergies || 'None recorded';
     const meds = profile?.current_medications || 'None recorded';
@@ -805,27 +831,27 @@ function generateMedicalRagResponse(query, user, profile, referenced, patientDoc
     const cloudDocsCount = Array.isArray(patientDocs) ? patientDocs.length : 0;
     const totalDocsCount = cloudDocsCount + docImagesCount + (profile?.medical_file_links?.length || 0);
 
-    if (q.includes('allergy') || q.includes('allergies') || q.includes('allergic')) {
+    if (personalQuery && (q.includes('allergy') || q.includes('allergies') || q.includes('allergic'))) {
         return `Based on your encrypted health records, your documented allergies are: ${allergies}.\n\n` +
             `• Clinical Notice: If you are being prescribed new antibiotics, analgesics, or undergoing an emergency procedure, inform the attending team immediately.\n` +
             `• Emergency Readiness: Your verified Health ID (${user?.health_id}) provides approved doctors with instant access to these allergy alerts even if you are unconscious.`;
     }
 
-    if (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescription') || q.includes('pill')) {
+    if (personalQuery && (q.includes('medication') || q.includes('medicine') || q.includes('drug') || q.includes('prescription') || q.includes('pill'))) {
         return `Cross-referencing your medical vector profile:\n\n` +
             `• Current Medications on File: ${meds}\n` +
             `• Documented Prescriptions/Photos: ${medImagesCount} medication photo(s) attached.\n\n` +
             `Clinical Guidance: Always adhere strictly to prescribed dosages. Never stop or combine medications without consulting your primary doctor. In an emergency, first responders can view your uploaded medication packaging to verify active dosages.`;
     }
 
-    if (q.includes('blood') || q.includes('transfusion') || q.includes('type') || q.includes('group')) {
+    if (personalQuery && (q.includes('blood') || q.includes('transfusion') || q.includes('type') || q.includes('group'))) {
         return `According to your LifeLink emergency profile:\n\n` +
             `• Recorded Blood Group: ${blood}\n` +
             `• Organ Donor Status: ${profile?.organ_donor_status || 'Not specified'}\n\n` +
             `In critical trauma situations, verified emergency doctors crossmatch your ${blood} blood type against hospital blood bank inventory to initiate rapid transfusion protocols.`;
     }
 
-    if (/(document|scan|pdf|upload|file)/i.test(q)) {
+    if (personalQuery && /(document|scan|pdf|upload|file)/i.test(q)) {
         if (cloudDocsCount > 0 || docImagesCount > 0 || medImagesCount > 0) {
             const docList = cloudDocsCount > 0
                 ? patientDocs.map((d, i) => `${i + 1}. ${d.file_name} (${d.category || 'Document'})`).join('\n')
@@ -839,7 +865,7 @@ function generateMedicalRagResponse(query, user, profile, referenced, patientDoc
             `You can upload your lab reports, prescriptions, or discharge summaries via the attachment icon or Health Data modal at any time.`;
     }
 
-    if (/(summar|overview|record|report|history|medical data|health data|profile)/i.test(q)) {
+    if (personalQuery && /(summar|overview|record|report|history|medical data|health data|profile)/i.test(q)) {
         return `Here is your personal emergency medical profile summary for ${name} (${user?.health_id}):\n\n` +
             `1. Blood Group: ${blood}\n` +
             `2. Critical Allergies: ${allergies}\n` +
@@ -851,7 +877,7 @@ function generateMedicalRagResponse(query, user, profile, referenced, patientDoc
             `Verified emergency doctors can access this exact profile via your emergency QR code or Health ID.`;
     }
 
-    if (q.includes('emergency') || q.includes('first responder') || q.includes('accident') || q.includes('qr')) {
+    if (personalQuery && (q.includes('emergency') || q.includes('first responder') || q.includes('accident') || q.includes('qr'))) {
         return `In an emergency event:\n\n` +
             `1. First responders or hospital triage scan your LifeLink QR Code or enter Health ID ${user?.health_id}.\n` +
             `2. Only credential-verified doctors can unlock your sensitive records.\n` +
@@ -884,7 +910,7 @@ app.get('/api/news', async (req, res) => {
 });
 
 function getRelevantReferencedRecords(query = '', profile = {}, patientDocs = []) {
-    if (!profile) return [];
+    if (!profile || !isExplicitPersonalHealthQuery(query)) return [];
     const q = query.toLowerCase();
     const relevant = [];
 
@@ -937,27 +963,33 @@ const DIRECT_GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest']
  * Shared prompt & history builder for direct Node LLM fallbacks (Gemini and Groq).
  */
 function buildDirectChatContext(message, messages, user, profile, patientDocs = []) {
+    const personalQuery = isExplicitPersonalHealthQuery(message);
     const docsSummary = Array.isArray(patientDocs) && patientDocs.length > 0
         ? patientDocs.map((d) => `${d.file_name} (${d.category || 'Document'}, ${d.page_count || 1} page(s))`).join('; ')
         : 'None uploaded';
 
+    const profileBlock = personalQuery
+        ? `Speaking with ${user?.name || 'Patient'} (Health ID: ${user?.health_id || 'Unknown'}).\n` +
+          `Live Patient Profile:\n` +
+          `- Blood Group: ${profile?.blood_group || 'Not recorded'}\n` +
+          `- Allergies: ${profile?.allergies || 'None documented'}\n` +
+          `- Chronic Conditions: ${profile?.chronic_conditions || 'None documented'}\n` +
+          `- Current Medications: ${profile?.current_medications || 'None recorded'}\n` +
+          `- Previous Surgeries: ${profile?.previous_surgeries || 'None recorded'}\n` +
+          `- Uploaded PDF/Cloud Documents: ${docsSummary}\n` +
+          `- Document Images Attached: ${profile?.document_images?.length || 0}, Medication Photos Attached: ${profile?.medication_images?.length || 0}\n\n`
+        : `Speaking with ${user?.name || 'Patient'} on a general health, educational, or news topic.\n` +
+          `The user has NOT asked about their personal medical data; do NOT bring up, assume, or reference their private medical records.\n\n`;
+
     const systemPrompt =
         `You are Life Link AI, an empathetic, intelligent clinical records assistant.\n` +
-        `Speaking with ${user?.name || 'Patient'} (Health ID: ${user?.health_id || 'Unknown'}).\n` +
-        `Live Patient Profile:\n` +
-        `- Blood Group: ${profile?.blood_group || 'Not recorded'}\n` +
-        `- Allergies: ${profile?.allergies || 'None documented'}\n` +
-        `- Chronic Conditions: ${profile?.chronic_conditions || 'None documented'}\n` +
-        `- Current Medications: ${profile?.current_medications || 'None recorded'}\n` +
-        `- Previous Surgeries: ${profile?.previous_surgeries || 'None recorded'}\n` +
-        `- Uploaded PDF/Cloud Documents: ${docsSummary}\n` +
-        `- Document Images Attached: ${profile?.document_images?.length || 0}, Medication Photos Attached: ${profile?.medication_images?.length || 0}\n\n` +
+        profileBlock +
         `Guidelines:\n` +
         `1. Answer the user's question directly and helpfully.\n` +
-        `2. DO NOT recite or list the patient's personal records unless the user asks about their health data, documents, medications, or history, or when evaluating medication/allergy safety.\n` +
+        `2. ONLY reference the patient's personal health profile, allergies, blood group, medications, or uploaded documents when the user explicitly asks about their own health info or records. Never volunteer personal medical data when explaining news articles or answering general medical questions.\n` +
         `3. Medical Disclaimer: Only include a brief medical disclaimer if discussing clinical symptoms, medical advice, or treatments. Never include a medical disclaimer for technical, greeting, or non-medical questions. Do not use emojis.\n` +
         `4. STRICT FORMATTING: NEVER use double asterisks (**) or single asterisks (*) anywhere. Write all text, headings, and disclaimers in clean plain text only.\n` +
-        `5. LIVE PROFILE AS SOURCE OF TRUTH: The profile and uploaded documents listed above represent the live up-to-date state. If records were recently removed or updated, this live state overrides any earlier statements in the conversation history.`;
+        `5. LIVE PROFILE AS SOURCE OF TRUTH: If personal records are included above, they represent the live up-to-date state and override earlier statements in conversation history.`;
 
     const contents = [];
     if (Array.isArray(messages)) {
@@ -1067,7 +1099,7 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
                         query: message,
                         health_id: user?.health_id,
                         patient_name: user?.name || 'Patient',
-                        patient_profile: profile,
+                        patient_profile: isExplicitPersonalHealthQuery(message) ? profile : null,
                         top_k: 4,
                         history: Array.isArray(messages) ? messages : []
                     }),
@@ -1220,7 +1252,7 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
                     query: message,
                     health_id: user?.health_id,
                     patient_name: user?.name || 'Patient',
-                    patient_profile: profile,
+                    patient_profile: isExplicitPersonalHealthQuery(message) ? profile : null,
                     top_k: 4,
                     history: Array.isArray(messages) ? messages : []
                 }),

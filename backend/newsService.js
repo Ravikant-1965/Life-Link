@@ -260,8 +260,25 @@ function buildNormalizedArticle({ id, feedId, title, rawSummary, url, source, pu
     }
 
     let cleanedSummaryText = stripCdataAndHtml(rawSummary);
-    if (feedId === 'google-health' && cleanedSummaryText.startsWith(displayTitle)) {
-        cleanedSummaryText = cleanedSummaryText.slice(displayTitle.length).replace(new RegExp(`^\\s*[-–|:]?\\s*(?:${displaySource.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?\\s*`, 'i'), '').trim();
+    if (feedId === 'google-health') {
+        const decodedHtml = decodeEntities(String(rawSummary || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1'));
+        const liMatches = [...decodedHtml.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)];
+        if (liMatches.length > 0) {
+            const firstDifferent = liMatches
+                .map((m) => stripCdataAndHtml(m[1]))
+                .find((txt) => txt && !txt.toLowerCase().startsWith(displayTitle.slice(0, 30).toLowerCase()));
+            cleanedSummaryText = firstDifferent
+                ? `Published by ${displaySource}. Related coverage: ${firstDifferent}`
+                : `Published by ${displaySource}. Read the original article or discuss key clinical findings with Life-Link.`;
+        } else if (cleanedSummaryText.startsWith(displayTitle)) {
+            cleanedSummaryText = cleanedSummaryText
+                .slice(displayTitle.length)
+                .replace(new RegExp(`^\\s*[-–|:]?\\s*(?:${displaySource.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?\\s*`, 'i'), '')
+                .trim();
+        }
+        if (!cleanedSummaryText || cleanedSummaryText.length < 25) {
+            cleanedSummaryText = `Published by ${displaySource}. Read the original article or click Discuss with Life-Link for an overview.`;
+        }
     }
 
     const cleanSummary = truncateSummary(cleanedSummaryText);
@@ -278,7 +295,7 @@ function buildNormalizedArticle({ id, feedId, title, rawSummary, url, source, pu
         source: displaySource,
         summary: cleanSummary,
         impact,
-        promptSuggestion: `Explain "${displayTitle}" in plain language and tell me how it may relate to my Life-Link health profile.`,
+        promptSuggestion: `Explain "${displayTitle}" in plain language and summarize the key clinical takeaways.`,
         url: (url || '').trim(),
         _timestamp: timestamp
     };

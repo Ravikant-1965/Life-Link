@@ -63,8 +63,11 @@ export function DashboardPage({ user, token, logout }) {
     // Active View Mode: 'chat' | 'news'
     const [activeSection, setActiveSection] = useState('chat');
 
-    // Sidebar state (extendable & minimizable)
+    // Sidebar state (extendable & minimizable; closed by default on narrow mobile viewports)
     const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+        if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+            return false;
+        }
         const saved = localStorage.getItem('lifelink_sidebar_open');
         return saved !== null ? saved === 'true' : true;
     });
@@ -637,7 +640,7 @@ export function DashboardPage({ user, token, logout }) {
 
     // Discuss article in Chat
     const handleDiscussArticleInChat = (article) => {
-        const prompt = `Can you explain the news article "${article.title}" and how it applies to my health profile and medical history?`;
+        const prompt = `Explain the health news article "${article.title}" (Source: ${article.source || 'Clinical News'}). Summarize the key medical findings and practical takeaways in plain language.`;
         setActiveSection('chat');
         handleSendMessage(prompt);
     };
@@ -670,6 +673,13 @@ export function DashboardPage({ user, token, logout }) {
 
     return (
         <div className={`gpt-workspace ${activeSection === 'news' ? 'news-mode' : (isSidebarOpen ? 'sidebar-expanded' : 'sidebar-collapsed')}`}>
+            {activeSection === 'chat' && isSidebarOpen && (
+                <div
+                    className="sidebar-mobile-backdrop"
+                    onClick={() => setIsSidebarOpen(false)}
+                    aria-hidden="true"
+                />
+            )}
             {/* =========================================================================
                 1) EXTENDABLE & MINIMIZABLE GPT-STYLE SIDEBAR
                 (Only appears when the user is on the chat section)
@@ -694,7 +704,13 @@ export function DashboardPage({ user, token, logout }) {
 
                 {/* NEW CHAT BUTTON */}
                 <div className="sidebar-action-wrap">
-                    <button className="new-chat-btn" onClick={handleCreateNewChat}>
+                    <button
+                        className="new-chat-btn"
+                        onClick={() => {
+                            handleCreateNewChat();
+                            if (window.innerWidth <= 900) setIsSidebarOpen(false);
+                        }}
+                    >
                         <span className="plus-icon">+</span>
                         <span className="new-chat-text">New chat</span>
                     </button>
@@ -704,13 +720,19 @@ export function DashboardPage({ user, token, logout }) {
                 <div className="sidebar-nav-tabs">
                     <button
                         className={`sidebar-nav-tab ${activeSection === 'chat' ? 'active' : ''}`}
-                        onClick={() => setActiveSection('chat')}
+                        onClick={() => {
+                            setActiveSection('chat');
+                            if (window.innerWidth <= 900) setIsSidebarOpen(false);
+                        }}
                     >
                         Medical Chat
                     </button>
                     <button
                         className={`sidebar-nav-tab ${activeSection === 'news' ? 'active' : ''}`}
-                        onClick={() => setActiveSection('news')}
+                        onClick={() => {
+                            setActiveSection('news');
+                            if (window.innerWidth <= 900) setIsSidebarOpen(false);
+                        }}
                     >
                         Health News
                     </button>
@@ -728,11 +750,9 @@ export function DashboardPage({ user, token, logout }) {
                                     setActiveChatId(chat.id);
                                     setActiveSection('chat');
                                     setOpenChatMenuId(null);
+                                    if (window.innerWidth <= 900) setIsSidebarOpen(false);
                                 }}
                             >
-                                <span className="chat-item-icon">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                                </span>
                                 <span className="chat-item-title" title={chat.title}>
                                     {chat.title}
                                 </span>
@@ -870,16 +890,13 @@ export function DashboardPage({ user, token, logout }) {
                 <header className="gpt-top-header">
                     <div className="top-header-left">
                         {activeSection === 'news' ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <BackButton onClick={() => setActiveSection('chat')} label="Back to Chat" />
-                                <div
-                                    className="header-brand-news"
-                                    onClick={() => setActiveSection('chat')}
-                                    title="Return to Chat"
-                                >
-                                    <img src="/logo_cross.png" alt="Life-Link" className="header-logo-img" />
-                                    <span className="header-brand-name">Life-Link</span>
-                                </div>
+                            <div
+                                className="header-brand-news"
+                                onClick={() => setActiveSection('chat')}
+                                title="Return to Chat"
+                            >
+                                <img src="/logo_cross.png" alt="Life-Link" className="header-logo-img" />
+                                <span className="header-brand-name">Life-Link</span>
                             </div>
                         ) : (
                             !isSidebarOpen && (
@@ -1214,6 +1231,9 @@ export function DashboardPage({ user, token, logout }) {
                 ========================================================================= */}
                 {activeSection === 'news' && (
                     <div className="news-section-container">
+                        <div className="page-back-row">
+                            <BackButton onClick={() => setActiveSection('chat')} label="Back to Chat" />
+                        </div>
                         <div className="news-feed-header">
                             <div>
                                 <span className="news-kicker">

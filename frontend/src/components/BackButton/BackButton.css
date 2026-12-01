@@ -20,8 +20,10 @@
   background: #f0f9ff;
 }
 
-.auth-back-row {
+.auth-back-row,
+.page-back-row {
   display: flex;
   justify-content: flex-start;
   margin-bottom: 14px;
+  width: 100%;
 }

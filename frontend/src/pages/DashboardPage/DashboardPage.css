@@ -1416,7 +1416,7 @@
 /* NEWS ARTICLES GRID */
 .news-articles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 20px;
 }
 
@@ -1424,10 +1424,12 @@
   background: #ffffff;
   border: 1.5px solid var(--border-light);
   border-radius: 16px;
-  padding: 22px;
+  padding: 20px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: break-word;
   transition: all 0.2s ease;
 }
 
@@ -1441,6 +1443,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -1449,13 +1453,17 @@
   color: var(--primary-blue);
   font-size: 0.76rem;
   font-weight: 700;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .news-date-text {
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .news-article-title {
@@ -2846,11 +2854,30 @@
   color: #ffffff;
 }
 
+.sidebar-mobile-backdrop {
+  display: none;
+}
+
+@media (hover: none), (max-width: 900px) {
+  .chat-item-menu-btn {
+    opacity: 1;
+  }
+}
+
 /* ==============================================================================
    RESPONSIVE DESIGN (TABLETS & MOBILE)
    ============================================================================== */
 
 @media (max-width: 900px) {
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 55;
+  }
+
   .gpt-sidebar {
     position: fixed;
     top: 0;
@@ -2883,7 +2910,12 @@
 
 @media (max-width: 640px) {
   .gpt-top-header {
-    padding: 0 12px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .header-brand-name {
+    font-size: 0.95rem;
   }
 
   .header-model-name {
@@ -2894,24 +2926,149 @@
     display: none;
   }
 
+  .chat-messages-scroll-area {
+    padding: 16px 12px 12px;
+  }
+
+  .chat-message-row {
+    gap: 10px;
+  }
+
+  .message-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.78rem;
+  }
+
+  .message-content-wrapper {
+    max-width: calc(100% - 38px);
+  }
+
+  .message-text {
+    padding: 12px 14px;
+    font-size: 0.9rem;
+  }
+
   .news-section-container {
-    padding: 20px 16px;
+    padding: 16px 14px 40px;
+  }
+
+  .news-feed-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .news-feed-title {
+    font-size: 1.45rem;
+  }
+
+  .news-controls-row {
+    width: 100%;
+  }
+
+  .news-search-box {
+    flex: 1;
+    min-width: 0;
   }
 
   .news-articles-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .news-card {
+    padding: 16px;
+  }
+
+  .news-category-badge {
+    font-size: 0.72rem;
+    padding: 3px 9px;
+  }
+
+  .news-date-text {
+    font-size: 0.74rem;
+  }
+
+  .news-card-actions {
+    justify-content: space-between;
+  }
+
+  .news-read-link-btn,
+  .news-discuss-ai-btn {
+    padding: 8px 12px;
+    font-size: 0.8rem;
   }
 
   .chat-input-bottom-container {
-    padding: 10px 12px 14px;
+    padding: 10px 10px 14px;
+  }
+
+  .chat-disclaimer-text {
+    font-size: 0.72rem;
   }
 
   .empty-hero-title {
-    font-size: 1.4rem;
+    font-size: 1.35rem;
   }
 
   .pill-toggle-btn {
     padding: 5px 12px;
     font-size: 0.8rem;
+  }
+
+  .health-modal-overlay {
+    padding: 10px;
+  }
+
+  .health-modal-container,
+  .settings-modal-container {
+    max-height: 94vh;
+    border-radius: 16px;
+  }
+
+  .health-modal-header {
+    padding: 14px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .health-modal-tabs {
+    padding: 8px 12px;
+  }
+
+  .health-modal-body,
+  .settings-modal-body {
+    padding: 16px;
+  }
+
+  .health-id-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .banner-id-value {
+    font-size: 1.2rem;
+  }
+
+  .settings-archived-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .settings-archived-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .archive-confirm-actions {
+    flex-direction: column-reverse;
+  }
+
+  .btn-delete-permanent,
+  .btn-archive-instead {
+    width: 100%;
   }
 }

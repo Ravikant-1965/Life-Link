@@ -8,6 +8,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import api from '../../api';
+import { BackButton } from '../../components/BackButton/BackButton';
 import './AccessLogPage.css';
 
 export function AccessLogPage({ user, token, logout }) {
@@ -160,6 +161,9 @@ export function AccessLogPage({ user, token, logout }) {
             </nav>
 
             <main className="access-main-container">
+                <div className="page-back-row">
+                    <BackButton fallbackTo="/dashboard" />
+                </div>
                 {/* Header Banner */}
                 <div className="access-hero-section">
                     <div className="hero-text-col">

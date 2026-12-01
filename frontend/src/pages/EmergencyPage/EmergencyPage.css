@@ -461,10 +461,30 @@
   .emergency-header-content {
     flex-direction: column;
     align-items: flex-start;
+    gap: 12px;
+  }
+
+  .emergency-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 10px !important;
+  }
+
+  .emergency-content {
+    padding: 18px 14px;
+  }
+
+  .portal-lock-card {
+    padding: 24px 18px;
+  }
+
+  .portal-lock-actions {
+    flex-direction: column;
   }
 
   .search-row,
-  .critical-grid {
+  .critical-grid,
+  .emergency-docs-grid {
     grid-template-columns: 1fr;
     flex-direction: column;
   }
@@ -485,13 +505,14 @@
 
   .doctor-chip {
     align-items: flex-start;
+    width: 100%;
   }
 }
 
 /* EMERGENCY CLOUD DOCUMENTS */
 .emergency-docs-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 12px;
   margin-top: 10px;
 }

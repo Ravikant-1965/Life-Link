@@ -9,6 +9,7 @@ if _dir not in sys.path:
 
 import httpx
 import json
+import re
 import asyncio
 from typing import List, Dict, Any, Optional, AsyncGenerator
 from config import GEMINI_API_KEY
@@ -25,23 +26,41 @@ CANDIDATE_MODELS = [
     "gemini-flash-latest"
 ]
 
-def is_profile_or_health_query(query: str, retrieved_chunks: Optional[List[Dict[str, Any]]] = None) -> bool:
-    if retrieved_chunks and len(retrieved_chunks) > 0:
-        return True
+def is_personal_health_query(query: str) -> bool:
+    """
+    Returns True ONLY when the user explicitly asks about their own personal health profile,
+    records, uploaded documents/reports, or personal medical history.
+    General health/news/educational queries return False so personal data is not injected or cited.
+    """
     if not query or not isinstance(query, str):
         return False
-    q = query.lower().strip()
-    keywords = [
-        "health", "profile", "record", "medical", "doctor", "hospital", "patient",
-        "blood", "allergy", "allergies", "medication", "medicine", "pill", "dose",
-        "asthma", "condition", "surgery", "surgeries", "history", "emergency",
-        "symptom", "pain", "treatment", "diagnosis", "disease", "illness", "clinical",
-        "report", "lab", "test", "prescription", "drug", "care", "vaccine", "rx",
-        "allergic", "penicillin", "organ", "donor", "triage", "paramedic", "vital",
-        "first responder", "cholesterol", "lipid", "cardiac", "heart", "glucose", "sugar",
-        "scan", "mri", "x-ray", "ct", "biopsy", "infection", "fever", "cough"
+    q = " " + query.lower().strip() + " "
+
+    explicit_phrases = [
+        "my health", "my profile", "my record", "my records", "my history", "my data",
+        "my medical", "my allergy", "my allergies", "my medication", "my medications",
+        "my medicine", "my medicines", "my drug", "my drugs", "my pill", "my pills",
+        "my blood", "my condition", "my conditions", "my surgery", "my surgeries",
+        "my document", "my documents", "my report", "my reports", "my lab", "my labs",
+        "my scan", "my scans", "my file", "my files", "my prescription", "my prescriptions",
+        "my dosage", "my donor", "my age", "my bmi", "my weight", "my height",
+        "my emergency contact", "my doctor access", "my health id",
+        "emergency summary", "about me", "who am i", "for me", "am i allergic",
+        "do i have", "should i take", "what did my", "uploaded document", "uploaded file",
+        "uploaded photo", "uploaded report"
     ]
-    return any(k in q for k in keywords)
+    if any(p in q for p in explicit_phrases):
+        return True
+
+    first_person = bool(re.search(r"\b(my|mine|i|i'm|i am|am i|do i|have i|should i|me)\b", q))
+    record_terms = bool(re.search(
+        r"\b(profile|records?|history|data|allerg(?:y|ies|ic)|medications?|medicines?|pills?|drugs?|prescriptions?|blood|conditions?|surger(?:y|ies)|documents?|reports?|labs?|scans?|files?|chart|card|qr|donor|vitals?)\b",
+        q
+    ))
+    return first_person and record_terms
+
+def is_profile_or_health_query(query: str, retrieved_chunks: Optional[List[Dict[str, Any]]] = None) -> bool:
+    return is_personal_health_query(query)
 
 def build_clinical_context(
     query: str,
@@ -50,11 +69,19 @@ def build_clinical_context(
 ) -> str:
     """
     Constructs an augmented clinical context combining structured profile and retrieved report chunks.
-    Only includes structured health profile if query is health or record related.
+    Strictly gates personal health profile and uploaded report chunks to explicit personal queries.
     """
     sections: List[str] = []
+    personal_query = is_personal_health_query(query)
 
-    if patient_profile and is_profile_or_health_query(query, retrieved_chunks):
+    if not personal_query:
+        return (
+            "--- GENERAL HEALTH / NEWS QUERY MODE ---\n"
+            "The user did NOT ask about their personal medical records or profile. "
+            "Answer the general question objectively without referencing or disclosing personal health records."
+        )
+
+    if patient_profile:
         profile_lines = ["--- PATIENT CLINICAL PROFILE ---"]
         if patient_profile.get("blood_group"):
             profile_lines.append(f"Blood Group: {patient_profile['blood_group']}")

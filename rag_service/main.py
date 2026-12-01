@@ -10,7 +10,7 @@ from config import HOST, PORT
 from document_loader import extract_text_from_bytes, clean_medical_text
 from text_splitter import split_document_pages, split_raw_text, get_chunk_summary
 from vector_store import vector_store
-from rag_engine import generate_rag_answer, stream_rag_answer
+from rag_engine import generate_rag_answer, stream_rag_answer, is_personal_health_query
 
 app = FastAPI(
     title="LifeLink Python RAG Medical Service",
@@ -227,9 +227,11 @@ def query_chunks(req: QueryRequest):
 @app.post("/chat")
 async def chat_rag(req: ChatRequest):
     """
-    Complete RAG Chat: retrieves matching document chunks and synthesizes answer with citations.
+    Complete RAG Chat: retrieves matching document chunks ONLY for personal health/record queries
+    and synthesizes answers with citations.
     """
     from rag import current_health_id
+    personal_query = is_personal_health_query(req.query)
     token = current_health_id.set(req.health_id or "")
     try:
         chunks = vector_store.search_chunks(
@@ -237,13 +239,13 @@ async def chat_rag(req: ChatRequest):
             health_id=req.health_id,
             top_k=req.top_k,
             category=req.category,
-            min_similarity=req.min_similarity or 0.0
-        )
+            min_similarity=max(req.min_similarity or 0.0, 0.2)
+        ) if personal_query else []
 
         response = await generate_rag_answer(
             query=req.query,
             retrieved_chunks=chunks,
-            patient_profile=req.patient_profile,
+            patient_profile=req.patient_profile if personal_query else None,
             patient_name=req.patient_name,
             history=req.history
         )
@@ -252,9 +254,9 @@ async def chat_rag(req: ChatRequest):
             "query": req.query,
             "health_id": req.health_id,
             "answer": response["answer"],
-            "sources": response["sources"],
+            "sources": response["sources"] if personal_query else [],
             "engine": response["engine"],
-            "grounded": response["grounded"]
+            "grounded": response["grounded"] if personal_query else False
         }
     finally:
         current_health_id.reset(token)
@@ -263,16 +265,18 @@ async def chat_rag(req: ChatRequest):
 async def chat_rag_stream(req: ChatRequest):
     """
     Real-time streaming RAG Chat using Server-Sent Events (SSE).
+    Strictly gates personal health data & document retrieval to explicit personal queries.
     """
     from rag import current_health_id
+    personal_query = is_personal_health_query(req.query)
 
     chunks = vector_store.search_chunks(
         query=req.query,
         health_id=req.health_id,
         top_k=req.top_k,
         category=req.category,
-        min_similarity=req.min_similarity or 0.0
-    )
+        min_similarity=max(req.min_similarity or 0.0, 0.2)
+    ) if personal_query else []
 
     async def scoped_stream():
         token = current_health_id.set(req.health_id or "")
@@ -280,7 +284,7 @@ async def chat_rag_stream(req: ChatRequest):
             async for item in stream_rag_answer(
                 query=req.query,
                 retrieved_chunks=chunks,
-                patient_profile=req.patient_profile,
+                patient_profile=req.patient_profile if personal_query else None,
                 patient_name=req.patient_name,
                 history=req.history
             ):
