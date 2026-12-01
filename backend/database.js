@@ -86,6 +86,7 @@ async function initDatabase() {
             for (const col of PROFILE_WELLNESS_COLUMNS) {
                 await client.query(`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS ${col} TEXT`);
             }
+            await client.query('ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS is_archived INTEGER NOT NULL DEFAULT 0');
             console.log('PostgreSQL schema verified and ready.');
         } finally {
             client.release();
@@ -226,6 +227,7 @@ async function initDatabase() {
             id          TEXT PRIMARY KEY,
             user_id     INTEGER NOT NULL,
             title       TEXT NOT NULL DEFAULT 'New Health Inquiry',
+            is_archived INTEGER NOT NULL DEFAULT 0,
             created_at  TEXT DEFAULT (datetime('now')),
             updated_at  TEXT DEFAULT (datetime('now')),
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -282,6 +284,10 @@ async function initDatabase() {
         if (!existingCols.has(col)) {
             db.exec(`ALTER TABLE profiles ADD COLUMN ${col} TEXT`);
         }
+    }
+    const chatCols = new Set(db.prepare('PRAGMA table_info(chat_threads)').all().map((c) => c.name));
+    if (!chatCols.has('is_archived')) {
+        db.exec('ALTER TABLE chat_threads ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0');
     }
     return db;
 }

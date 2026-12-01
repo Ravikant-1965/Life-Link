@@ -7,6 +7,7 @@ import {
     savePendingProfileUpdate
 } from '../../utils/offlineStorage';
 import { consumePendingAuthRedirect, getPendingAuthRedirect } from '../../utils/authRedirect';
+import { BackButton } from '../../components/BackButton/BackButton';
 import './EditProfilePage.css';
 
 const DEFAULT_WELLNESS = {
@@ -321,10 +322,13 @@ export function EditProfilePage({ user, token, logout }) {
     return (
         <div className="edit-profile-page">
             <nav className="dashboard-nav">
-                <Link to="/dashboard" className="nav-logo-text">
-                    <img src="/logo_cross.png" alt="Life Link Logo" style={{ width: '28px', height: '28px', objectFit: 'contain', verticalAlign: 'middle', marginRight: '8px' }} />
-                    <span>Life Link</span>
-                </Link>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    {!isOnboarding && <BackButton fallbackTo="/dashboard" />}
+                    <Link to="/dashboard" className="nav-logo-text">
+                        <img src="/logo_cross.png" alt="Life Link Logo" style={{ width: '28px', height: '28px', objectFit: 'contain', verticalAlign: 'middle', marginRight: '8px' }} />
+                        <span>Life Link</span>
+                    </Link>
+                </div>
                 <div className="nav-right">
                     {isOnboarding ? (
                         <button type="button" className="nav-skip-btn" onClick={finishOnboarding}>

@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS chat_threads (
     id          TEXT PRIMARY KEY,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title       TEXT NOT NULL DEFAULT 'New Health Inquiry',
+    is_archived INTEGER NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at  TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );

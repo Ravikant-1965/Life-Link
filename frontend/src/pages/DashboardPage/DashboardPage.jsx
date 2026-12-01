@@ -11,6 +11,7 @@ import api from '../../api';
 import { saveEmergencyCardOffline, getEmergencyCardOffline } from '../../utils/offlineStorage';
 import { HealthDataModal } from './HealthDataModal';
 import { SettingsModal } from './SettingsModal';
+import { BackButton } from '../../components/BackButton/BackButton';
 import './DashboardPage.css';
 
 // Formats inline markdown tokens: **bold**, *italic*, `code`, ensuring no raw asterisks remain
@@ -109,13 +110,41 @@ export function DashboardPage({ user, token, logout }) {
         ];
     });
 
-    const [activeChatId, setActiveChatId] = useState(() => chats[0]?.id || 'chat-initial');
+    const [activeChatId, setActiveChatId] = useState(() => {
+        const firstActive = chats.find((c) => !c.isArchived);
+        return firstActive?.id || chats[0]?.id || 'chat-initial';
+    });
     const [inputText, setInputText] = useState('');
     const [isSending, setIsSending] = useState(false);
+    const [openChatMenuId, setOpenChatMenuId] = useState(null);
+    const [deleteConfirmChat, setDeleteConfirmChat] = useState(null);
 
     const chatEndRef = useRef(null);
     const textareaRef = useRef(null);
     const abortControllerRef = useRef(null);
+
+    const createFreshChatObject = () => ({
+        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: 'New Health Inquiry',
+        isArchived: false,
+        createdAt: new Date().toISOString(),
+        messages: []
+    });
+
+    const syncNewChatToCloud = (chatObj) => {
+        if (!token || !chatObj) return;
+        api.post('/api/chats', { id: chatObj.id, title: chatObj.title }, {
+            headers: { Authorization: `Bearer ${token}` }
+        }).catch((err) => console.warn('Cloud chat creation sync error:', err));
+    };
+
+    // Close open 3-dots chat menu on outside click
+    useEffect(() => {
+        if (!openChatMenuId) return undefined;
+        const handleOutside = () => setOpenChatMenuId(null);
+        window.addEventListener('click', handleOutside);
+        return () => window.removeEventListener('click', handleOutside);
+    }, [openChatMenuId]);
 
     // Fetch cloud chat sessions from Neon PostgreSQL
     useEffect(() => {
@@ -128,11 +157,19 @@ export function DashboardPage({ user, token, logout }) {
                 });
                 if (isMounted && res.data && Array.isArray(res.data.chats)) {
                     if (res.data.chats.length > 0) {
-                        setChats(res.data.chats);
-                        setActiveChatId((prev) => {
-                            const exists = res.data.chats.some((c) => c.id === prev);
-                            return exists ? prev : res.data.chats[0].id;
-                        });
+                        const activeFromCloud = res.data.chats.filter((c) => !c.isArchived);
+                        if (activeFromCloud.length === 0) {
+                            const freshChat = createFreshChatObject();
+                            setChats([freshChat, ...res.data.chats]);
+                            setActiveChatId(freshChat.id);
+                            syncNewChatToCloud(freshChat);
+                        } else {
+                            setChats(res.data.chats);
+                            setActiveChatId((prev) => {
+                                const exists = activeFromCloud.some((c) => c.id === prev);
+                                return exists ? prev : activeFromCloud[0].id;
+                            });
+                        }
                     }
                 }
             } catch (err) {
@@ -280,49 +317,78 @@ export function DashboardPage({ user, token, logout }) {
         }
     };
 
+    // Visible vs Archived Chats
+    const activeChats = chats.filter((c) => !c.isArchived);
+    const archivedChats = chats.filter((c) => c.isArchived);
+
     // Active Chat Object
-    const currentChat = chats.find((c) => c.id === activeChatId) || chats[0];
+    const currentChat = activeChats.find((c) => c.id === activeChatId) || activeChats[0] || chats[0];
 
     // Create New Chat (Persisted to Neon Cloud)
     const handleCreateNewChat = () => {
-        const newChatId = `chat-${Date.now()}`;
-        const newChat = {
-            id: newChatId,
-            title: 'New Health Inquiry',
-            createdAt: new Date().toISOString(),
-            messages: []
-        };
+        const newChat = createFreshChatObject();
         setChats((prev) => [newChat, ...prev]);
-        setActiveChatId(newChatId);
+        setActiveChatId(newChat.id);
         setActiveSection('chat');
         setInputText('');
-
-        if (token) {
-            api.post('/api/chats', { id: newChatId, title: 'New Health Inquiry' }, {
-                headers: { Authorization: `Bearer ${token}` }
-            }).catch((err) => console.warn('Cloud chat creation sync error:', err));
-        }
+        syncNewChatToCloud(newChat);
     };
 
-    // Delete Chat (Permanently removed from Neon Cloud with smart auto-switch)
-    const handleDeleteChat = (chatId, e) => {
-        e.stopPropagation();
-        const updated = chats.filter((c) => c.id !== chatId);
-
+    // Permanently delete chat atomically (never leaves stale chat behind)
+    const performPermanentDeleteChat = (chatId) => {
         if (token) {
             api.delete(`/api/chats/${chatId}`, {
                 headers: { Authorization: `Bearer ${token}` }
             }).catch((err) => console.warn('Cloud chat delete sync error:', err));
         }
 
-        if (updated.length === 0) {
-            handleCreateNewChat();
-        } else {
-            setChats(updated);
-            if (activeChatId === chatId) {
-                setActiveChatId(updated[0].id);
+        setChats((prev) => {
+            const nextAll = prev.filter((c) => c.id !== chatId);
+            const nextActive = nextAll.filter((c) => !c.isArchived);
+
+            if (nextActive.length === 0) {
+                const newChat = createFreshChatObject();
+                setActiveChatId(newChat.id);
+                syncNewChatToCloud(newChat);
+                return [newChat, ...nextAll];
             }
+
+            if (activeChatId === chatId) {
+                setActiveChatId(nextActive[0].id);
+            }
+            return nextAll;
+        });
+    };
+
+    // Archive or Unarchive chat atomically
+    const handleArchiveChat = (chatId, shouldArchive = true, openOnUnarchive = false) => {
+        if (token) {
+            api.patch(`/api/chats/${chatId}/archive`, { archived: shouldArchive }, {
+                headers: { Authorization: `Bearer ${token}` }
+            }).catch((err) => console.warn('Cloud chat archive sync error:', err));
         }
+
+        setChats((prev) => {
+            const nextAll = prev.map((c) => (c.id === chatId ? { ...c, isArchived: shouldArchive } : c));
+            const nextActive = nextAll.filter((c) => !c.isArchived);
+
+            if (shouldArchive) {
+                if (nextActive.length === 0) {
+                    const newChat = createFreshChatObject();
+                    setActiveChatId(newChat.id);
+                    syncNewChatToCloud(newChat);
+                    return [newChat, ...nextAll];
+                }
+                if (activeChatId === chatId) {
+                    setActiveChatId(nextActive[0].id);
+                }
+            } else if (openOnUnarchive) {
+                setActiveChatId(chatId);
+                setActiveSection('chat');
+            }
+
+            return nextAll;
+        });
     };
 
     // Send Message
@@ -620,13 +686,14 @@ export function DashboardPage({ user, token, logout }) {
                 <div className="sidebar-history-section">
                     <div className="sidebar-history-label">Recent Chats</div>
                     <div className="sidebar-chat-list">
-                        {chats.map((chat) => (
+                        {activeChats.map((chat) => (
                             <div
                                 key={chat.id}
                                 className={`sidebar-chat-item ${chat.id === activeChatId && activeSection === 'chat' ? 'active' : ''}`}
                                 onClick={() => {
                                     setActiveChatId(chat.id);
                                     setActiveSection('chat');
+                                    setOpenChatMenuId(null);
                                 }}
                             >
                                 <span className="chat-item-icon">
@@ -636,12 +703,49 @@ export function DashboardPage({ user, token, logout }) {
                                     {chat.title}
                                 </span>
                                 <button
-                                    className="chat-item-del-btn"
-                                    onClick={(e) => handleDeleteChat(chat.id, e)}
-                                    title="Delete chat"
+                                    type="button"
+                                    className={`chat-item-menu-btn ${openChatMenuId === chat.id ? 'open' : ''}`}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setOpenChatMenuId((prev) => (prev === chat.id ? null : chat.id));
+                                    }}
+                                    title="Chat options"
+                                    aria-label="Chat options"
                                 >
-                                    <span className="del-cross-icon">&times;</span>
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                        <circle cx="5" cy="12" r="2" />
+                                        <circle cx="12" cy="12" r="2" />
+                                        <circle cx="19" cy="12" r="2" />
+                                    </svg>
                                 </button>
+
+                                {openChatMenuId === chat.id && (
+                                    <div
+                                        className="chat-item-dropdown"
+                                        onClick={(e) => e.stopPropagation()}
+                                    >
+                                        <button
+                                            type="button"
+                                            className="chat-dropdown-option"
+                                            onClick={() => {
+                                                setOpenChatMenuId(null);
+                                                handleArchiveChat(chat.id, true);
+                                            }}
+                                        >
+                                            Archive
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="chat-dropdown-option danger"
+                                            onClick={() => {
+                                                setOpenChatMenuId(null);
+                                                setDeleteConfirmChat(chat);
+                                            }}
+                                        >
+                                            Delete
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         ))}
                     </div>
@@ -732,13 +836,16 @@ export function DashboardPage({ user, token, logout }) {
                 <header className="gpt-top-header">
                     <div className="top-header-left">
                         {activeSection === 'news' ? (
-                            <div
-                                className="header-brand-news"
-                                onClick={() => setActiveSection('chat')}
-                                title="Return to Chat"
-                            >
-                                <img src="/logo_cross.png" alt="Life-Link" className="header-logo-img" />
-                                <span className="header-brand-name">Life-Link</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <BackButton onClick={() => setActiveSection('chat')} label="Back to Chat" />
+                                <div
+                                    className="header-brand-news"
+                                    onClick={() => setActiveSection('chat')}
+                                    title="Return to Chat"
+                                >
+                                    <img src="/logo_cross.png" alt="Life-Link" className="header-logo-img" />
+                                    <span className="header-brand-name">Life-Link</span>
+                                </div>
                             </div>
                         ) : (
                             !isSidebarOpen && (
@@ -1172,7 +1279,54 @@ export function DashboardPage({ user, token, logout }) {
                 isOfflineCard={isOfflineCard}
                 logout={logout}
                 totalFilesCount={totalFilesCount}
+                archivedChats={archivedChats}
+                onUnarchiveChat={(chatId) => handleArchiveChat(chatId, false, true)}
+                onDeleteArchivedChat={(chatId) => performPermanentDeleteChat(chatId)}
             />
+
+            {/* ARCHIVE INSTEAD CONFIRMATION MODAL */}
+            {deleteConfirmChat && (
+                <div className="health-modal-overlay" onClick={() => setDeleteConfirmChat(null)}>
+                    <div className="archive-confirm-modal" onClick={(e) => e.stopPropagation()}>
+                        <button
+                            type="button"
+                            className="archive-confirm-close"
+                            onClick={() => setDeleteConfirmChat(null)}
+                            aria-label="Cancel"
+                        >
+                            &times;
+                        </button>
+                        <h3>Archive instead?</h3>
+                        <p>
+                            Do you want to archive <strong>{deleteConfirmChat.title}</strong> so you can view it later in Settings, or delete it permanently?
+                        </p>
+                        <div className="archive-confirm-actions">
+                            <button
+                                type="button"
+                                className="btn-delete-permanent"
+                                onClick={() => {
+                                    const id = deleteConfirmChat.id;
+                                    setDeleteConfirmChat(null);
+                                    performPermanentDeleteChat(id);
+                                }}
+                            >
+                                No! Delete Permanently
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-archive-instead"
+                                onClick={() => {
+                                    const id = deleteConfirmChat.id;
+                                    setDeleteConfirmChat(null);
+                                    handleArchiveChat(id, true);
+                                }}
+                            >
+                                Archive
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

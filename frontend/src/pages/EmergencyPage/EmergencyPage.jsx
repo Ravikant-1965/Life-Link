@@ -8,6 +8,7 @@ import {
     syncPendingAuditLogs
 } from '../../utils/offlineStorage';
 import { DoctorProfileModal } from './DoctorProfileModal';
+import { BackButton } from '../../components/BackButton/BackButton';
 import './EmergencyPage.css';
 
 function DoctorAccessGuard({ healthId }) {
@@ -16,6 +17,9 @@ function DoctorAccessGuard({ healthId }) {
     return (
         <div className="portal-lock-shell">
             <div className="portal-lock-card">
+                <div className="auth-back-row">
+                    <BackButton fallbackTo="/" />
+                </div>
                 <div className="portal-lock-badge">Verified doctor access required</div>
                 <h1>Secure emergency profile access now requires doctor login and verification.</h1>
                 <p>
@@ -524,10 +528,13 @@ export function EmergencyPage({ doctor, doctorToken, logoutDoctor }) {
         <div className="emergency-page">
             <div className="emergency-header">
                 <div className="emergency-header-content">
-                    <Link to="/" className="emergency-logo">
-                        <img src="/logo_cross.png" alt="Life Link Logo" className="portal-header-logo-icon" />
-                        <span>Life Link Doctor Portal</span>
-                    </Link>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <BackButton fallbackTo="/" />
+                        <Link to="/" className="emergency-logo">
+                            <img src="/logo_cross.png" alt="Life Link Logo" className="portal-header-logo-icon" />
+                            <span>Life Link Doctor Portal</span>
+                        </Link>
+                    </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                         {patientData && <CircularTimer timeLeft={timeLeft} />}
                         <button

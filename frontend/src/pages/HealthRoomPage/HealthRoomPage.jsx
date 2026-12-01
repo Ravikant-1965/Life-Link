@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import api from '../../api';
 import { setPendingAuthRedirect } from '../../utils/authRedirect';
 import { shareOrDownloadLeaderboardCard } from '../../utils/leaderboardCard';
+import { BackButton } from '../../components/BackButton/BackButton';
 import './HealthRoomPage.css';
 
 const CATEGORY_META = [
@@ -207,10 +208,25 @@ export function HealthRoomPage({ user, token }) {
     return (
         <div className="health-room-page">
             <nav className="health-room-nav">
-                <Link to="/dashboard" className="health-room-brand">
-                    <img src="/logo_cross.png" alt="Life-Link" />
-                    <span>Life-Link</span>
-                </Link>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <BackButton
+                        fallbackTo={activeRoom ? '/health-room' : '/dashboard'}
+                        onClick={() => {
+                            if (activeRoom) {
+                                setActiveRoom(null);
+                                navigate('/health-room');
+                            } else if (window.history.length > 1) {
+                                navigate(-1);
+                            } else {
+                                navigate('/dashboard');
+                            }
+                        }}
+                    />
+                    <Link to="/dashboard" className="health-room-brand">
+                        <img src="/logo_cross.png" alt="Life-Link" />
+                        <span>Life-Link</span>
+                    </Link>
+                </div>
                 <div className="health-room-nav-actions">
                     <Link to="/edit-profile" className="hr-nav-secondary-btn">Edit My Profile</Link>
                     {activeRoom && (

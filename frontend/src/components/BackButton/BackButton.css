@@ -1,0 +1,27 @@
+.lifelink-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  text-decoration: none;
+}
+
+.lifelink-back-btn:hover {
+  border-color: #018ABE;
+  color: #018ABE;
+  background: #f0f9ff;
+}
+
+.auth-back-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 14px;
+}

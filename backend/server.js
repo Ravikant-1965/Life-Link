@@ -1370,7 +1370,7 @@ app.get('/api/chats', checkPatientAuth, async (req, res) => {
     try {
         const db = getDb();
         const threads = await db.prepare(`
-            SELECT id, title, created_at, updated_at
+            SELECT id, title, is_archived, created_at, updated_at
             FROM chat_threads
             WHERE user_id = ?
             ORDER BY updated_at DESC
@@ -1388,6 +1388,7 @@ app.get('/api/chats', checkPatientAuth, async (req, res) => {
             chats.push({
                 id: t.id,
                 title: t.title,
+                isArchived: Boolean(Number(t.is_archived)),
                 createdAt: t.created_at,
                 messages: msgs.map((m) => {
                     let referencedRecords = [];
@@ -1463,7 +1464,25 @@ app.put('/api/chats/:id/title', checkPatientAuth, async (req, res) => {
     }
 });
 
-// 4. Delete a chat thread permanently from cloud database
+// 4. Archive or unarchive a chat thread
+app.patch('/api/chats/:id/archive', checkPatientAuth, async (req, res) => {
+    try {
+        const archived = Boolean(req.body?.archived);
+        const db = getDb();
+        await db.prepare(`
+            UPDATE chat_threads
+            SET is_archived = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+        `).run(archived ? 1 : 0, req.params.id, req.userId);
+
+        res.send({ success: true, isArchived: archived });
+    } catch (err) {
+        console.error('Error archiving chat thread:', err);
+        res.status(500).send({ message: 'Failed to update archive status' });
+    }
+});
+
+// 5. Delete a chat thread permanently from cloud database
 app.delete('/api/chats/:id', checkPatientAuth, async (req, res) => {
     try {
         const db = getDb();

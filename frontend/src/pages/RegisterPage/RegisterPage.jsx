@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../../api'
+import { BackButton } from '../../components/BackButton/BackButton'
 import { getPendingAuthRedirect } from '../../utils/authRedirect'
 import './RegisterPage.css'
 
@@ -73,6 +74,9 @@ export function RegisterPage({ login }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
+        <div className="auth-back-row">
+          <BackButton fallbackTo="/" />
+        </div>
 
         {/* Header */}
         <div className="auth-header">

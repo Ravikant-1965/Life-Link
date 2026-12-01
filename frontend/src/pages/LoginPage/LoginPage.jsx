@@ -8,6 +8,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api';
 import { RegisterChoiceModal } from '../../components/RegisterChoiceModal/RegisterChoiceModal';
+import { BackButton } from '../../components/BackButton/BackButton';
 import { consumePendingAuthRedirect, setPendingAuthRedirect } from '../../utils/authRedirect';
 import '../RegisterPage/RegisterPage.css';
 
@@ -188,6 +189,9 @@ export function LoginPage({ login, loginDoctor }) {
     return (
         <div className="auth-page">
             <div className="auth-card">
+                <div className="auth-back-row">
+                    <BackButton fallbackTo="/" />
+                </div>
                 <div className="auth-header">
                     <Link to="/" className="auth-logo">
                         <img src="/logo_cross.png" alt="Life Link Logo" className="auth-logo-img" />

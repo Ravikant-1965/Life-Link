@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-export function SettingsModal({ isOpen, onClose, onOpenHealthData, user, isOfflineCard, logout, totalFilesCount }) {
+export function SettingsModal({
+    isOpen,
+    onClose,
+    onOpenHealthData,
+    user,
+    isOfflineCard,
+    logout,
+    totalFilesCount,
+    archivedChats = [],
+    onUnarchiveChat,
+    onDeleteArchivedChat
+}) {
     const [theme, setTheme] = useState('light');
     const [offlineSyncNotice, setOfflineSyncNotice] = useState('');
 
@@ -94,7 +105,52 @@ export function SettingsModal({ isOpen, onClose, onOpenHealthData, user, isOffli
                         </div>
                     </div>
 
-                    {/* SECTION 3: OFFLINE & STORAGE */}
+                    {/* SECTION 3: ARCHIVED CHATS */}
+                    <div className="settings-group">
+                        <h3>Archived Chats ({archivedChats.length})</h3>
+                        <p className="settings-hint">
+                            Restore archived conversations back to Recent Chats or delete them permanently.
+                        </p>
+                        {archivedChats.length > 0 ? (
+                            <div className="settings-archived-list">
+                                {archivedChats.map((chat) => (
+                                    <div key={chat.id} className="settings-archived-row">
+                                        <div className="settings-archived-info">
+                                            <strong className="settings-archived-title">{chat.title}</strong>
+                                            <span className="settings-sublabel">
+                                                {chat.messages?.length || 0} message{(chat.messages?.length || 0) === 1 ? '' : 's'}
+                                            </span>
+                                        </div>
+                                        <div className="settings-archived-actions">
+                                            <button
+                                                type="button"
+                                                className="settings-action-btn"
+                                                onClick={() => {
+                                                    if (onUnarchiveChat) onUnarchiveChat(chat.id);
+                                                    onClose();
+                                                }}
+                                            >
+                                                Unarchive
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="settings-archived-del-btn"
+                                                onClick={() => {
+                                                    if (onDeleteArchivedChat) onDeleteArchivedChat(chat.id);
+                                                }}
+                                            >
+                                                Delete
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="settings-sublabel">No archived chats yet.</div>
+                        )}
+                    </div>
+
+                    {/* SECTION 4: OFFLINE & STORAGE */}
                     <div className="settings-group">
                         <h3>Offline Readiness & PWA Cache</h3>
                         <div className="settings-row">

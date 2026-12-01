@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../api';
+import { BackButton } from '../../components/BackButton/BackButton';
 import '../RegisterPage/RegisterPage.css';
 
 export function DoctorRegisterPage() {
@@ -59,6 +60,9 @@ export function DoctorRegisterPage() {
     return (
         <div className="auth-page">
             <div className="auth-card">
+                <div className="auth-back-row">
+                    <BackButton fallbackTo="/" />
+                </div>
                 <div className="auth-header">
                     <Link to="/" className="auth-logo">
                         <img src="/logo_cross.png" alt="Life Link Logo" className="auth-logo-img" />

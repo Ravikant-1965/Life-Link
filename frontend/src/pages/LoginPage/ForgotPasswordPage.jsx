@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api';
+import { BackButton } from '../../components/BackButton/BackButton';
 import '../RegisterPage/RegisterPage.css'; // reuse the same form styles!
 
 export function ForgotPasswordPage() {
@@ -38,6 +39,9 @@ export function ForgotPasswordPage() {
     return (
         <div className="auth-page">
             <div className="auth-card">
+                <div className="auth-back-row">
+                    <BackButton fallbackTo="/login" />
+                </div>
                 <div className="auth-header">
                     <Link to="/" className="auth-logo">
                         <img src="/logo_cross.png" alt="Life Link Logo" className="auth-logo-img" />
