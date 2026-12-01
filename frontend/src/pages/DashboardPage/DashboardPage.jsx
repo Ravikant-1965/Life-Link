@@ -5,7 +5,7 @@
 // 3) Profile & Health Data: Accessible from bottom of sidebar AND top right of chat section
 // ==============================================================================
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import api from '../../api';
 import { saveEmergencyCardOffline, getEmergencyCardOffline } from '../../utils/offlineStorage';
@@ -83,6 +83,8 @@ export function DashboardPage({ user, token, logout }) {
     // News Feed state
     const [newsArticles, setNewsArticles] = useState([]);
     const [loadingNews, setLoadingNews] = useState(false);
+    const [refreshingNews, setRefreshingNews] = useState(false);
+    const [newsSourceType, setNewsSourceType] = useState('');
     const [newsFilter, setNewsFilter] = useState('All');
     const [newsSearch, setNewsSearch] = useState('');
 
@@ -256,46 +258,66 @@ export function DashboardPage({ user, token, logout }) {
         return () => window.removeEventListener('focus', handleWindowFocus);
     }, [token, user]);
 
+    const loadMedicalNews = useCallback((forceRefresh = false) => {
+        if (forceRefresh) {
+            setRefreshingNews(true);
+        } else {
+            setLoadingNews(true);
+        }
+
+        const endpoint = forceRefresh ? '/api/news?refresh=1' : '/api/news';
+        api.get(endpoint)
+            .then((res) => {
+                if (res.data?.articles) {
+                    setNewsArticles(res.data.articles);
+                    setNewsSourceType(res.data.sourceType || '');
+                    if (forceRefresh) {
+                        setNewsFilter('All');
+                    }
+                }
+            })
+            .catch(() => {
+                // Fallback curated news if network fails
+                setNewsSourceType('curated-fallback');
+                setNewsArticles((prev) => prev.length > 0 ? prev : [
+                    {
+                        id: 'fb-1',
+                        title: 'WHO Emergency Protocols: Rapid Allergy and Blood Verification',
+                        category: 'Emergency Medicine',
+                        tag: 'Critical Care',
+                        date: 'October 2026',
+                        readTime: '3 min read',
+                        source: 'World Health Organization',
+                        summary: 'Trauma protocols emphasize instantaneous allergy verification to avoid anaphylaxis and adverse antibiotic interactions in acute care.',
+                        impact: 'Critical for patients with drug allergies.',
+                        url: 'https://www.who.int/news-room'
+                    },
+                    {
+                        id: 'fb-2',
+                        title: 'Digital Health IDs Accelerate Hospital Crossmatching Protocols',
+                        category: 'Health Tech',
+                        tag: 'Triage Innovation',
+                        date: 'October 2026',
+                        readTime: '4 min read',
+                        source: 'Clinical Emergency Review',
+                        summary: 'Secure QR access enables verified hospital teams to identify patients with zero internet connection.',
+                        impact: 'Directly powers your LifeLink emergency ID.',
+                        url: ''
+                    }
+                ]);
+            })
+            .finally(() => {
+                setLoadingNews(false);
+                setRefreshingNews(false);
+            });
+    }, []);
+
     // Fetch news articles when entering news section
     useEffect(() => {
         if (activeSection === 'news' && newsArticles.length === 0) {
-            setLoadingNews(true);
-            api.get('/api/news')
-                .then((res) => {
-                    if (res.data?.articles) {
-                        setNewsArticles(res.data.articles);
-                    }
-                })
-                .catch(() => {
-                    // Fallback curated news if network fails
-                    setNewsArticles([
-                        {
-                            id: 'fb-1',
-                            title: 'WHO Emergency Protocols: Rapid Allergy and Blood Verification',
-                            category: 'Emergency Medicine',
-                            tag: 'Critical Care',
-                            date: 'October 2026',
-                            readTime: '3 min read',
-                            source: 'World Health Organization',
-                            summary: 'Trauma protocols emphasize instantaneous allergy verification to avoid anaphylaxis and adverse antibiotic interactions in acute care.',
-                            impact: 'Critical for patients with drug allergies.'
-                        },
-                        {
-                            id: 'fb-2',
-                            title: 'Digital Health IDs Accelerate Hospital Crossmatching Protocols',
-                            category: 'Health Tech',
-                            tag: 'Triage Innovation',
-                            date: 'October 2026',
-                            readTime: '4 min read',
-                            source: 'Clinical Emergency Review',
-                            summary: 'Secure QR access enables verified hospital teams to identify patients with zero internet connection.',
-                            impact: 'Directly powers your LifeLink emergency ID.'
-                        }
-                    ]);
-                })
-                .finally(() => setLoadingNews(false));
+            loadMedicalNews(false);
         }
-    }, [activeSection, newsArticles.length]);
+    }, [activeSection, newsArticles.length, loadMedicalNews]);
 
     // Auto-scroll chat to bottom
     const scrollToBottom = () => {
@@ -632,7 +654,19 @@ export function DashboardPage({ user, token, logout }) {
         return matchesCategory && matchesSearch;
     });
 
-    const categoriesList = ['All', 'Emergency Medicine', 'Health Tech', 'Cardiology', 'Pharmacology', 'Transplantology'];
+    const preferredCategoryOrder = [
+        'Emergency Medicine',
+        'Cardiology',
+        'Pharmacology',
+        'Health Tech',
+        'Medical Research',
+        'Public Health',
+        'Transplantology'
+    ];
+    const presentCategories = new Set(newsArticles.map((art) => art.category).filter(Boolean));
+    const orderedPresent = preferredCategoryOrder.filter((cat) => presentCategories.has(cat));
+    const extraCategories = [...presentCategories].filter((cat) => !preferredCategoryOrder.includes(cat));
+    const categoriesList = ['All', ...(orderedPresent.length > 0 || extraCategories.length > 0 ? [...orderedPresent, ...extraCategories] : preferredCategoryOrder.slice(0, 5))];
 
     return (
         <div className={`gpt-workspace ${activeSection === 'news' ? 'news-mode' : (isSidebarOpen ? 'sidebar-expanded' : 'sidebar-collapsed')}`}>
@@ -1182,22 +1216,35 @@ export function DashboardPage({ user, token, logout }) {
                     <div className="news-section-container">
                         <div className="news-feed-header">
                             <div>
-                                <span className="news-kicker">Verified Clinical Updates</span>
+                                <span className="news-kicker">
+                                    {newsSourceType === 'curated-fallback' ? 'Curated Clinical Advisories' : 'Live Health & Clinical Feeds'}
+                                </span>
                                 <h1 className="news-feed-title">Health News & Medical Advisories</h1>
                                 <p className="news-feed-desc">
-                                    Curated emergency guidance, health research, and clinical breakthroughs that you can discuss directly with Life-Link.
+                                    Real-time health reporting from WHO, BBC Health, KFF Health News, and NIH MedlinePlus that you can discuss directly with Life-Link.
                                 </p>
                             </div>
 
-                            {/* Search */}
-                            <div className="news-search-box">
-                                <input
-                                    type="text"
-                                    className="news-search-input"
-                                    placeholder="Search medical news..."
-                                    value={newsSearch}
-                                    onChange={(e) => setNewsSearch(e.target.value)}
-                                />
+                            {/* Search & Refresh */}
+                            <div className="news-controls-row">
+                                <div className="news-search-box">
+                                    <input
+                                        type="text"
+                                        className="news-search-input"
+                                        placeholder="Search medical news..."
+                                        value={newsSearch}
+                                        onChange={(e) => setNewsSearch(e.target.value)}
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    className="news-refresh-btn"
+                                    onClick={() => loadMedicalNews(true)}
+                                    disabled={loadingNews || refreshingNews}
+                                    title="Fetch latest medical news"
+                                >
+                                    {refreshingNews ? 'Refreshing...' : 'Refresh'}
+                                </button>
                             </div>
                         </div>
 
@@ -1237,6 +1284,16 @@ export function DashboardPage({ user, token, logout }) {
                                         )}
 
                                         <div className="news-card-actions">
+                                            {art.url && (
+                                                <a
+                                                    href={art.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="news-read-link-btn"
+                                                >
+                                                    Read Article ↗
+                                                </a>
+                                            )}
                                             <button
                                                 className="news-discuss-ai-btn"
                                                 onClick={() => handleDiscussArticleInChat(art)}

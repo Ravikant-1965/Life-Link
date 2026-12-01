@@ -10,6 +10,7 @@ const { generateSecret, generateURI, verifySync } = require('otplib');
 const QRCode = require('qrcode');
 const { initDatabase, getDb } = require('./database');
 const { encryptText, decryptText } = require('./cryptoUtils');
+const { getMedicalNews } = require('./newsService');
 const {
     fetchCityAverageAqi,
     computeDeterministicHealthScore,
@@ -871,71 +872,15 @@ function generateMedicalRagResponse(query, user, profile, referenced, patientDoc
         `How can I assist you today?`;
 }
 
-app.get('/api/news', (_req, res) => {
-    const newsArticles = [
-        {
-            id: 'news-1',
-            title: 'Global Guidelines on Rapid Emergency Triage & Allergy Screening',
-            category: 'Emergency Medicine',
-            tag: 'Critical Care',
-            date: 'October 2026',
-            readTime: '3 min read',
-            source: 'World Health Organization',
-            summary: 'New clinical protocols emphasize immediate verification of drug allergies and blood types in trauma bays before antibiotic administration, cutting adverse reactions by 42%.',
-            impact: 'Relevant for patients with Penicillin, NSAID, or food allergies.',
-            promptSuggestion: 'Explain how emergency doctors use my allergy records during rapid triage.'
-        },
-        {
-            id: 'news-2',
-            title: 'AI Vector Search in Personal Health: Transforming Emergency Record Retrieval',
-            category: 'Health Tech',
-            tag: 'AI & Diagnostics',
-            date: 'October 2026',
-            readTime: '4 min read',
-            source: 'Digital Health Journal',
-            summary: 'Retrieval-Augmented Generation (RAG) models connected to patient encrypted records enable verified emergency teams to query complex medical histories in natural language within seconds.',
-            impact: 'Directly powers LifeLink RAG medical assistant capabilities.',
-            promptSuggestion: 'How does LifeLink protect my medical documents while enabling AI search?'
-        },
-        {
-            id: 'news-3',
-            title: 'Cardiovascular Risk Prevention: New Blood Biomarker Recommendations',
-            category: 'Cardiology',
-            tag: 'Preventive Care',
-            date: 'September 2026',
-            readTime: '5 min read',
-            source: 'Cardiology Review',
-            summary: 'Comprehensive lifestyle profiling alongside early lipid and inflammatory marker testing helps identify cardiac vulnerabilities a decade earlier than conventional metrics.',
-            impact: 'Recommended for adults managing chronic blood pressure or metabolic conditions.',
-            promptSuggestion: 'What preventive cardiac checks are recommended for my age and health profile?'
-        },
-        {
-            id: 'news-4',
-            title: 'Digital Medication Tracking Reduces Polypharmacy Interactions in Ambulatory Care',
-            category: 'Pharmacology',
-            tag: 'Patient Safety',
-            date: 'September 2026',
-            readTime: '4 min read',
-            source: 'Clinical Pharmacology Journal',
-            summary: 'Photo-documented medication logs allow emergency physicians to spot conflicting prescriptions, expired regimens, and dosage discrepancies in real time.',
-            impact: 'Relevant for patients with 2 or more daily prescription medications.',
-            promptSuggestion: 'Review my uploaded medication photos and list potential side-effects.'
-        },
-        {
-            id: 'news-5',
-            title: 'Organ Donor Registry Integration: Accelerating Life-Saving Crossmatches',
-            category: 'Transplantology',
-            tag: 'Public Health',
-            date: 'August 2026',
-            readTime: '3 min read',
-            source: 'National Organ Procurement Alliance',
-            summary: 'Real-time verified organ donor status on portable health IDs facilitates immediate coordination between trauma centers and procurement networks.',
-            impact: 'Directly linked to your LifeLink organ donor status setting.',
-            promptSuggestion: 'How is my organ donor preference verified by hospital teams?'
-        }
-    ];
-
-    res.send({ articles: newsArticles });
+app.get('/api/news', async (req, res) => {
+    try {
+        const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+        const newsPayload = await getMedicalNews({ forceRefresh });
+        res.send(newsPayload);
+    } catch (error) {
+        console.error('[GET /api/news] Unexpected error:', error);
+        res.status(500).send({ error: 'Unable to load medical news right now.' });
+    }
 });
 
 function getRelevantReferencedRecords(query = '', profile = {}, patientDocs = []) {
