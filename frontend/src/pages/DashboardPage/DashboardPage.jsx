@@ -90,6 +90,7 @@ export function DashboardPage({ user, token, logout }) {
     const [newsSourceType, setNewsSourceType] = useState('');
     const [newsFilter, setNewsFilter] = useState('All');
     const [newsSearch, setNewsSearch] = useState('');
+    const [brokenImageIds, setBrokenImageIds] = useState(() => new Set());
 
     // Chat Sessions & Messages state (Persisted in Neon Cloud PostgreSQL with localStorage fallback)
     const storageKeyChats = `lifelink_chats_${user?.id || 'anon'}`;
@@ -1285,44 +1286,74 @@ export function DashboardPage({ user, token, logout }) {
                         {loadingNews ? (
                             <div className="news-loading-text">Loading verified health news...</div>
                         ) : filteredArticles.length > 0 ? (
-                            <div className="news-articles-grid">
-                                {filteredArticles.map((art) => (
-                                    <article key={art.id} className="news-card">
-                                        <div className="news-card-top">
-                                            <span className="news-category-badge">{art.category}</span>
-                                            <span className="news-date-text">{art.date} · {art.readTime}</span>
-                                        </div>
+                            <div className="news-articles-list">
+                                {(() => {
+                                    let imageRowCounter = 0;
+                                    return filteredArticles.map((art) => {
+                                        const hasImage = Boolean(art.imageUrl && !brokenImageIds.has(art.id));
+                                        const imageSideClass = hasImage
+                                            ? (imageRowCounter++ % 2 === 0 ? 'image-left' : 'image-right')
+                                            : 'no-image';
 
-                                        <h2 className="news-article-title">{art.title}</h2>
-                                        <div className="news-source-tag">Source: <strong>{art.source}</strong></div>
-                                        <p className="news-article-summary">{art.summary}</p>
+                                        return (
+                                            <article key={art.id} className={`news-card ${imageSideClass}`}>
+                                                {hasImage && (
+                                                    <div className="news-card-media">
+                                                        <img
+                                                            src={art.imageUrl}
+                                                            alt={art.title}
+                                                            className="news-card-img"
+                                                            loading="lazy"
+                                                            onError={() => {
+                                                                setBrokenImageIds((prev) => {
+                                                                    const next = new Set(prev);
+                                                                    next.add(art.id);
+                                                                    return next;
+                                                                });
+                                                            }}
+                                                        />
+                                                    </div>
+                                                )}
 
-                                        {art.impact && (
-                                            <div className="news-impact-box">
-                                                <strong>Personal Health Relevance:</strong> {art.impact}
-                                            </div>
-                                        )}
+                                                <div className="news-card-body">
+                                                    <div className="news-card-top">
+                                                        <span className="news-category-badge">{art.category}</span>
+                                                        <span className="news-date-text">{art.date} · {art.readTime}</span>
+                                                    </div>
 
-                                        <div className="news-card-actions">
-                                            {art.url && (
-                                                <a
-                                                    href={art.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="news-read-link-btn"
-                                                >
-                                                    Read Article ↗
-                                                </a>
-                                            )}
-                                            <button
-                                                className="news-discuss-ai-btn"
-                                                onClick={() => handleDiscussArticleInChat(art)}
-                                            >
-                                                Discuss with Life-Link
-                                            </button>
-                                        </div>
-                                    </article>
-                                ))}
+                                                    <h2 className="news-article-title">{art.title}</h2>
+                                                    <div className="news-source-tag">Source: <strong>{art.source}</strong></div>
+                                                    <p className="news-article-summary">{art.summary}</p>
+
+                                                    {art.impact && (
+                                                        <div className="news-impact-box">
+                                                            <strong>Personal Health Relevance:</strong> {art.impact}
+                                                        </div>
+                                                    )}
+
+                                                    <div className="news-card-actions">
+                                                        {art.url && (
+                                                            <a
+                                                                href={art.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="news-read-link-btn"
+                                                            >
+                                                                Read Article ↗
+                                                            </a>
+                                                        )}
+                                                        <button
+                                                            className="news-discuss-ai-btn"
+                                                            onClick={() => handleDiscussArticleInChat(art)}
+                                                        >
+                                                            Discuss with Life-Link
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </article>
+                                        );
+                                    });
+                                })()}
                             </div>
                         ) : (
                             <div className="no-news-found">

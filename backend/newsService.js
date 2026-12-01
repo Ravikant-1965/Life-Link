@@ -240,7 +240,63 @@ function classifyArticle(title, summary, fallbackCategory = 'Public Health') {
     };
 }
 
-function buildNormalizedArticle({ id, feedId, title, rawSummary, url, source, publishedAt, defaultCategory }) {
+function sanitizeImageUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    const decoded = decodeEntities(
+        rawUrl
+            .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
+            .trim()
+    );
+    if (!/^https?:\/\//i.test(decoded)) return '';
+    if (/(republication-pixel|pixel\.gif|spacer|1x1|doubleclick|googlesyndication|google-analytics|beacon|tracker|\.ico(\?|$)|\.svg(\?|$))/i.test(decoded)) {
+        return '';
+    }
+    return decoded;
+}
+
+function extractImageUrlFromRssItem(block, rawDesc, rawContent) {
+    // 1. <media:content url="...">
+    const mediaContents = [...block.matchAll(/<media:content\b([^>]*)>/gi)];
+    for (const m of mediaContents) {
+        const attrs = m[1] || '';
+        if (/\b(?:type|medium)=["'](?:video|audio)\b/i.test(attrs)) continue;
+        const urlMatch = attrs.match(/\burl=["']([^"']+)["']/i);
+        const clean = sanitizeImageUrl(urlMatch?.[1]);
+        if (clean) return clean;
+    }
+
+    // 2. <enclosure url="..." type="image/...">
+    const enclosures = [...block.matchAll(/<enclosure\b([^>]*)>/gi)];
+    for (const m of enclosures) {
+        const attrs = m[1] || '';
+        const typeMatch = attrs.match(/\btype=["']([^"']+)["']/i);
+        if (typeMatch && !/^image\//i.test(typeMatch[1])) continue;
+        const urlMatch = attrs.match(/\burl=["']([^"']+)["']/i);
+        const clean = sanitizeImageUrl(urlMatch?.[1]);
+        if (clean) return clean;
+    }
+
+    // 3. First non-tracking <img> inside content:encoded or description
+    for (const htmlSource of [rawContent, rawDesc]) {
+        if (!htmlSource) continue;
+        const decodedHtml = decodeEntities(String(htmlSource).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1'));
+        const imgTags = [...decodedHtml.matchAll(/<img\b([^>]*)>/gi)];
+        for (const tag of imgTags) {
+            const attrs = tag[1] || '';
+            if (/\b(?:width|height)=["']?1(?:px)?["']?(?:\s|$)/i.test(attrs)) continue;
+            if (/\bid=["'][^"']*pixel/i.test(attrs)) continue;
+            const srcMatch = attrs.match(/\bsrc=["']([^"']+)["']/i);
+            const clean = sanitizeImageUrl(srcMatch?.[1]);
+            if (clean) return clean;
+        }
+    }
+
+    // 4. <media:thumbnail url="...">
+    const thumbMatch = block.match(/<media:thumbnail\b[^>]*\burl=["']([^"']+)["']/i);
+    return sanitizeImageUrl(thumbMatch?.[1]);
+}
+
+function buildNormalizedArticle({ id, feedId, title, rawSummary, url, source, publishedAt, defaultCategory, imageUrl }) {
     const cleanTitle = stripCdataAndHtml(title);
     if (!cleanTitle || cleanTitle.length < 12) return null;
 
@@ -297,6 +353,7 @@ function buildNormalizedArticle({ id, feedId, title, rawSummary, url, source, pu
         impact,
         promptSuggestion: `Explain "${displayTitle}" in plain language and summarize the key clinical takeaways.`,
         url: (url || '').trim(),
+        imageUrl: sanitizeImageUrl(imageUrl),
         _timestamp: timestamp
     };
 }
@@ -312,7 +369,8 @@ function parseRssFeed(xmlText, feedMeta) {
         const block = match[1];
         const rawTitle = extractXmlTag(block, 'title');
         const rawLink = extractXmlTag(block, 'link') || extractXmlTag(block, 'guid');
-        const rawDesc = extractXmlTag(block, 'description') || extractXmlTag(block, 'content:encoded');
+        const rawDesc = extractXmlTag(block, 'description');
+        const rawContent = extractXmlTag(block, 'content:encoded');
         const rawDate = extractXmlTag(block, 'pubDate') || extractXmlTag(block, 'dc:date');
         const rawSource = extractXmlTag(block, 'source');
 
@@ -320,15 +378,17 @@ function parseRssFeed(xmlText, feedMeta) {
         if (!/^https?:\/\//i.test(cleanLink)) continue;
 
         const cleanSource = stripCdataAndHtml(rawSource) || feedMeta.sourceName;
+        const extractedImage = extractImageUrlFromRssItem(block, rawDesc, rawContent);
         const normalized = buildNormalizedArticle({
             id: `${feedMeta.id}-${index++}`,
             feedId: feedMeta.id,
             title: rawTitle,
-            rawSummary: rawDesc,
+            rawSummary: rawDesc || rawContent,
             url: cleanLink,
             source: cleanSource,
             publishedAt: stripCdataAndHtml(rawDate),
-            defaultCategory: feedMeta.defaultCategory
+            defaultCategory: feedMeta.defaultCategory,
+            imageUrl: extractedImage
         });
 
         if (normalized) {
@@ -385,7 +445,8 @@ async function fetchFromGNews() {
                 url: art.url,
                 source: art.source?.name || 'GNews Health',
                 publishedAt: art.publishedAt,
-                defaultCategory: 'Public Health'
+                defaultCategory: 'Public Health',
+                imageUrl: art.image || ''
             })
         )
         .filter(Boolean);
