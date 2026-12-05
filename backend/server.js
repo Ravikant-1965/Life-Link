@@ -54,6 +54,26 @@ const documentUpload = multer({
     }
 });
 
+const audioUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 12 * 1024 * 1024 // 12 MB voice clip cap
+    },
+    fileFilter: (_req, file, cb) => {
+        const mime = (file.mimetype || '').toLowerCase();
+        if (
+            mime.startsWith('audio/')
+            || mime === 'video/webm'
+            || mime === 'application/octet-stream'
+            || /\.(webm|ogg|mp3|wav|m4a|mp4|aac|opus)$/i.test(file.originalname || '')
+        ) {
+            cb(null, true);
+        } else {
+            cb(new Error('Unsupported audio format. Please record audio using a supported browser microphone.'));
+        }
+    }
+});
+
 const ALLOWED_CLOUDINARY_FOLDERS = new Set([
     'lifelink_medical_docs',
     'lifelink_medication_photos',
@@ -1336,6 +1356,108 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
         console.error('Chat error:', err);
         res.status(500).send({ message: 'Failed to process chat query' });
     }
+});
+
+// Speech-to-text transcription fallback for browsers without native Web Speech API (e.g. Firefox)
+app.post('/api/chat/transcribe', checkPatientAuth, (req, res) => {
+    audioUpload.single('audio')(req, res, async (uploadErr) => {
+        if (uploadErr) {
+            const statusCode = uploadErr.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+            return res.status(statusCode).send({ message: uploadErr.message || 'Invalid audio upload.' });
+        }
+
+        if (!req.file?.buffer?.length) {
+            return res.status(400).send({ message: 'Recorded audio is empty. Please speak and try again.' });
+        }
+
+        const mimeType = (req.file.mimetype && req.file.mimetype !== 'application/octet-stream')
+            ? req.file.mimetype.split(';')[0].trim()
+            : 'audio/webm';
+        const fileName = req.file.originalname || 'voice-note.webm';
+
+        // 1. Primary cloud speech-to-text: Groq Whisper (if configured)
+        if (process.env.GROQ_API_KEY) {
+            try {
+                const form = new FormData();
+                form.append('file', new Blob([req.file.buffer], { type: mimeType }), fileName);
+                form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
+                form.append('response_format', 'json');
+                form.append('prompt', 'Patient asking a medical, allergy, medication, or clinical records question.');
+
+                const groqRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${process.env.GROQ_API_KEY}`
+                    },
+                    body: form,
+                    signal: AbortSignal.timeout(25000)
+                });
+
+                if (groqRes.ok) {
+                    const data = await groqRes.json();
+                    const transcript = (data?.text || '').trim();
+                    return res.send({ transcript, provider: 'groq-whisper' });
+                }
+                const errTxt = await groqRes.text().catch(() => '');
+                console.warn(`[Transcribe] Groq Whisper HTTP ${groqRes.status}: ${errTxt.slice(0, 200)}`);
+            } catch (groqErr) {
+                console.warn('[Transcribe] Groq Whisper error:', groqErr.message);
+            }
+        }
+
+        // 2. Fallback: Gemini multimodal audio transcription (if configured)
+        if (process.env.GEMINI_API_KEY) {
+            const base64Audio = req.file.buffer.toString('base64');
+            for (const model of DIRECT_GEMINI_MODELS) {
+                try {
+                    const geminiRes = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents: [
+                                    {
+                                        role: 'user',
+                                        parts: [
+                                            {
+                                                text: 'Transcribe the spoken audio accurately into clean plain English text with punctuation. Output ONLY the transcribed words. If silent or unintelligible, return an empty string.'
+                                            },
+                                            {
+                                                inlineData: {
+                                                    mimeType,
+                                                    data: base64Audio
+                                                }
+                                            }
+                                        ]
+                                    }
+                                ],
+                                generationConfig: {
+                                    temperature: 0.1,
+                                    maxOutputTokens: 300
+                                }
+                            }),
+                            signal: AbortSignal.timeout(25000)
+                        }
+                    );
+
+                    if (geminiRes.ok) {
+                        const gData = await geminiRes.json();
+                        const transcript = (gData?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+                        return res.send({ transcript, provider: `gemini-${model}` });
+                    }
+                    const errTxt = await geminiRes.text().catch(() => '');
+                    console.warn(`[Transcribe] Gemini ${model} HTTP ${geminiRes.status}: ${errTxt.slice(0, 200)}`);
+                } catch (gErr) {
+                    console.warn(`[Transcribe] Gemini ${model} error:`, gErr.message);
+                }
+            }
+        }
+
+        return res.status(503).send({
+            message: 'Voice transcription fallback is unavailable right now. Please try Chrome/Safari/Edge or type your question.'
+        });
+    });
 });
 
 // ==============================================================================

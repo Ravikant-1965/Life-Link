@@ -12,6 +12,8 @@ import { saveEmergencyCardOffline, getEmergencyCardOffline } from '../../utils/o
 import { HealthDataModal } from './HealthDataModal';
 import { SettingsModal } from './SettingsModal';
 import { BackButton } from '../../components/BackButton/BackButton';
+import { useVoiceDictation } from '../../hooks/useVoiceDictation';
+import { useSpeechPlayback } from '../../hooks/useSpeechPlayback';
 import './DashboardPage.css';
 
 // Formats inline markdown tokens: **bold**, *italic*, `code`, ensuring no raw asterisks remain
@@ -128,6 +130,36 @@ export function DashboardPage({ user, token, logout }) {
     const chatEndRef = useRef(null);
     const textareaRef = useRef(null);
     const abortControllerRef = useRef(null);
+
+    const resizeTextarea = useCallback(() => {
+        if (textareaRef.current) {
+            textareaRef.current.style.height = 'auto';
+            textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+        }
+    }, []);
+
+    const handleVoiceTranscript = useCallback((nextText) => {
+        setInputText(nextText);
+        requestAnimationFrame(() => resizeTextarea());
+    }, [resizeTextarea]);
+
+    const voice = useVoiceDictation({
+        currentText: inputText,
+        onTranscriptChange: handleVoiceTranscript,
+        token
+    });
+    const tts = useSpeechPlayback();
+
+    useEffect(() => {
+        if (activeSection !== 'chat') {
+            voice.stopVoice(true);
+            tts.stopSpeaking();
+        }
+    }, [activeSection, voice.stopVoice, tts.stopSpeaking]);
+
+    useEffect(() => {
+        tts.stopSpeaking();
+    }, [activeChatId, tts.stopSpeaking]);
 
     const createFreshChatObject = () => ({
         id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -421,6 +453,12 @@ export function DashboardPage({ user, token, logout }) {
     const handleSendMessage = async (textToSend = inputText) => {
         const query = (textToSend || '').trim();
         if (!query || isSending) return;
+
+        if (voice.isActive) {
+            voice.stopVoice(true);
+        }
+        voice.clearError();
+        tts.stopSpeaking();
 
         setInputText('');
         if (textareaRef.current) {
@@ -1093,7 +1131,38 @@ export function DashboardPage({ user, token, logout }) {
                                                             Document Match ({msg.sources.length})
                                                         </span>
                                                     )}
-
+                                                    {msg.role === 'assistant' && msg.content && tts.isSupported && (() => {
+                                                        const speechKey = msg.id || `${currentChat.id}-${idx}`;
+                                                        const isSpeakingThis = tts.speakingKey === speechKey;
+                                                        return (
+                                                            <button
+                                                                type="button"
+                                                                className={`tts-listen-btn ${isSpeakingThis ? 'speaking' : ''}`}
+                                                                onClick={() => tts.toggleSpeak(speechKey, msg.content)}
+                                                                title={isSpeakingThis ? 'Stop reading aloud' : 'Read response aloud'}
+                                                                aria-label={isSpeakingThis ? 'Stop reading aloud' : 'Read response aloud'}
+                                                                aria-pressed={isSpeakingThis}
+                                                            >
+                                                                {isSpeakingThis ? (
+                                                                    <>
+                                                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                                                            <rect x="5" y="5" width="14" height="14" rx="2" />
+                                                                        </svg>
+                                                                        <span>Stop</span>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                                                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                                                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                                                        </svg>
+                                                                        <span>Listen</span>
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        );
+                                                    })()}
                                                 </div>
 
                                                 {!msg.content ? (
@@ -1157,6 +1226,37 @@ export function DashboardPage({ user, token, logout }) {
 
                         {/* GPT FLOATING CHAT INPUT CAPSULE */}
                         <div className="chat-input-bottom-container">
+                            {/* Voice Status / Error Banner */}
+                            {(voice.isActive || voice.isTranscribing || voice.error) && (
+                                <div className={`voice-status-banner ${voice.error ? 'error' : voice.isActive ? 'active' : 'transcribing'}`}>
+                                    {voice.error ? (
+                                        <>
+                                            <span>{voice.error}</span>
+                                            <button
+                                                type="button"
+                                                className="voice-status-close"
+                                                onClick={voice.clearError}
+                                                aria-label="Dismiss voice notice"
+                                            >
+                                                &times;
+                                            </button>
+                                        </>
+                                    ) : voice.isTranscribing ? (
+                                        <>
+                                            <span className="mic-spinner small" aria-hidden="true" />
+                                            <span>Transcribing speech...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span className="voice-live-dot" aria-hidden="true" />
+                                            <span>
+                                                {voice.status === 'recording' ? 'Recording' : 'Listening'} ({Math.floor(voice.elapsedSeconds / 60)}:{String(voice.elapsedSeconds % 60).padStart(2, '0')}) — click mic when done
+                                            </span>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Stop generating floating button */}
                             {isSending && (
                                 <div className="stop-generating-container">
@@ -1172,7 +1272,7 @@ export function DashboardPage({ user, token, logout }) {
                                 </div>
                             )}
 
-                            <div className="chat-input-capsule">
+                            <div className={`chat-input-capsule ${voice.isActive ? 'voice-recording' : ''}`}>
                                 <button
                                     className="capsule-attach-btn"
                                     onClick={() => setIsHealthDataOpen(true)}
@@ -1184,13 +1284,54 @@ export function DashboardPage({ user, token, logout }) {
                                 <textarea
                                     ref={textareaRef}
                                     className="capsule-textarea"
-                                    placeholder={isSending ? "Life-Link is responding... (click Stop to cancel)" : "Ask Life-Link about your health, medications, allergies, or documents..."}
+                                    placeholder={
+                                        voice.isActive
+                                            ? "Listening... speak your health question"
+                                            : voice.isTranscribing
+                                                ? "Transcribing your speech..."
+                                                : isSending
+                                                    ? "Life-Link is responding... (click Stop to cancel)"
+                                                    : "Ask Life-Link about your health, medications, allergies, or documents..."
+                                    }
                                     value={inputText}
                                     onChange={handleTextareaChange}
                                     onKeyDown={handleKeyDown}
                                     rows={1}
-                                    disabled={isSending}
+                                    disabled={isSending || voice.isTranscribing}
                                 />
+
+                                <button
+                                    type="button"
+                                    className={`capsule-mic-btn ${voice.isActive ? 'recording' : ''} ${voice.isTranscribing ? 'transcribing' : ''}`}
+                                    onClick={voice.toggleVoice}
+                                    disabled={isSending || voice.isTranscribing || !voice.isSupported}
+                                    title={
+                                        !voice.isSupported
+                                            ? 'Voice input is not supported in this browser'
+                                            : voice.isTranscribing
+                                                ? 'Transcribing speech...'
+                                                : voice.isActive
+                                                    ? 'Stop voice input'
+                                                    : 'Speak your question (Speech-to-Text)'
+                                    }
+                                    aria-label={voice.isActive ? 'Stop voice input' : 'Start voice input'}
+                                    aria-pressed={voice.isActive}
+                                >
+                                    {voice.isTranscribing ? (
+                                        <span className="mic-spinner" aria-hidden="true" />
+                                    ) : voice.isActive ? (
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                            <rect x="5" y="5" width="14" height="14" rx="3" />
+                                        </svg>
+                                    ) : (
+                                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                                            <line x1="12" y1="19" x2="12" y2="22" />
+                                            <line x1="8" y1="22" x2="16" y2="22" />
+                                        </svg>
+                                    )}
+                                </button>
 
                                 {isSending ? (
                                     <button
