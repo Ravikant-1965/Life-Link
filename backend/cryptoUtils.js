@@ -1,9 +1,18 @@
 const crypto = require('crypto');
 
-const secretKey = process.env.ENCRYPTION_KEY || 'lifelink-default-encryption-secret-key-2026';
-const derivedKey = crypto.createHash('sha256').update(secretKey).digest();
+function deriveKey(overrideSecret) {
+    const rawSecret = (overrideSecret !== undefined ? overrideSecret : process.env.ENCRYPTION_KEY || '').trim();
+    if (!rawSecret) {
+        throw new Error('ENCRYPTION_KEY environment variable is required. Set a strong secret in backend/.env before starting the server.');
+    }
+    return crypto.createHash('sha256').update(rawSecret).digest();
+}
 
-function encryptText(text) {
+function ensureEncryptionKeyConfigured() {
+    deriveKey();
+}
+
+function encryptText(text, overrideSecret) {
     if (!text || typeof text !== 'string') {
         return text;
     }
@@ -13,8 +22,9 @@ function encryptText(text) {
     }
 
     try {
+        const key = deriveKey(overrideSecret);
         const iv = crypto.randomBytes(12);
-        const cipher = crypto.createCipheriv('aes-256-gcm', derivedKey, iv);
+        const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
         let encrypted = cipher.update(text, 'utf8', 'hex');
         encrypted += cipher.final('hex');
         const tag = cipher.getAuthTag().toString('hex');
@@ -22,11 +32,11 @@ function encryptText(text) {
         return `enc:v1:${iv.toString('hex')}:${tag}:${encrypted}`;
     } catch (error) {
         console.error('Encryption failed:', error.message);
-        return text;
+        throw error;
     }
 }
 
-function decryptText(text) {
+function decryptText(text, overrideSecret) {
     if (!text || typeof text !== 'string') {
         return text;
     }
@@ -41,6 +51,7 @@ function decryptText(text) {
             return text;
         }
 
+        const key = deriveKey(overrideSecret);
         const ivHex = parts[2];
         const tagHex = parts[3];
         const encryptedHex = parts[4];
@@ -48,7 +59,7 @@ function decryptText(text) {
         const iv = Buffer.from(ivHex, 'hex');
         const tag = Buffer.from(tagHex, 'hex');
 
-        const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey, iv);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
         decipher.setAuthTag(tag);
         let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');
         decrypted += decipher.final('utf8');
@@ -62,5 +73,6 @@ function decryptText(text) {
 
 module.exports = {
     encryptText,
-    decryptText
+    decryptText,
+    ensureEncryptionKeyConfigured
 };

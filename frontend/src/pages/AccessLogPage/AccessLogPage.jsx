@@ -275,7 +275,7 @@ export function AccessLogPage({ user, token, logout }) {
                     ) : (
                         <div className="doctor-cards-grid">
                             {filteredLogs.map((log) => {
-                                const avatarSrc = log.avatar_url || '/doctors/dr_sarah_johnson.jpg';
+                                const avatarSrc = log.avatar_url || '/doctor_consultation.jpg';
                                 return (
                                     <div
                                         key={log.id}
@@ -315,8 +315,8 @@ export function AccessLogPage({ user, token, logout }) {
                                             {/* Bottom Action Row */}
                                             <div className="card-action-row">
                                                 <div className="card-tags-group">
-                                                    <span className="card-mini-tag">{log.qualifications || 'MBBS, MD'}</span>
-                                                    <span className="card-mini-tag">{log.experience_years || '8 Yrs'} Exp</span>
+                                                    <span className="card-mini-tag">{log.qualifications || 'Verified MD'}</span>
+                                                    <span className="card-mini-tag">{log.experience_years ? `${log.experience_years} Exp` : 'Licensed'}</span>
                                                 </div>
 
                                                 <button
@@ -403,7 +403,7 @@ export function AccessLogPage({ user, token, logout }) {
                         <div className="detail-hero-card">
                             <div className="detail-photo-frame">
                                 <img
-                                    src={selectedDoctorLog.avatar_url || '/doctors/dr_sarah_johnson.jpg'}
+                                    src={selectedDoctorLog.avatar_url || '/doctor_consultation.jpg'}
                                     alt={selectedDoctorLog.doctor_name}
                                     className="detail-doctor-img"
                                     onError={(e) => {
@@ -415,14 +415,14 @@ export function AccessLogPage({ user, token, logout }) {
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none" style={{ marginRight: '4px', display: 'inline-block', verticalAlign: 'middle' }}>
                                         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                                     </svg>
-                                    <span>4.9 Verified Specialist</span>
+                                    <span>Verified Practitioner</span>
                                 </div>
                             </div>
 
                             <div className="detail-doctor-meta">
                                 <h2 className="detail-name">{selectedDoctorLog.doctor_name}</h2>
                                 <div className="detail-degrees">
-                                    {selectedDoctorLog.qualifications || 'MBBS, MD'} &middot; {selectedDoctorLog.specialization || selectedDoctorLog.department}
+                                    {selectedDoctorLog.qualifications ? `${selectedDoctorLog.qualifications} · ` : ''}{selectedDoctorLog.specialization || selectedDoctorLog.department}
                                 </div>
                                 <div className="detail-hospital-pill">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -484,7 +484,7 @@ export function AccessLogPage({ user, token, logout }) {
                                             <polyline points="12 6 12 12 16 14" />
                                         </svg>
                                     </div>
-                                    <div className="trio-val">{selectedDoctorLog.experience_years || '8 Years'}</div>
+                                    <div className="trio-val">{selectedDoctorLog.experience_years || 'Not specified'}</div>
                                     <div className="trio-lbl">Experience</div>
                                 </div>
 
@@ -497,8 +497,10 @@ export function AccessLogPage({ user, token, logout }) {
                                             <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                                         </svg>
                                     </div>
-                                    <div className="trio-val">3.5k+</div>
-                                    <div className="trio-lbl">Consultations</div>
+                                    <div className="trio-val">
+                                        {logs.filter((x) => (selectedDoctorLog.doctor_id && x.doctor_id === selectedDoctorLog.doctor_id) || (selectedDoctorLog.doctor_license && x.doctor_license === selectedDoctorLog.doctor_license)).length}
+                                    </div>
+                                    <div className="trio-lbl">Your Lookups</div>
                                 </div>
 
                                 <div className="stat-trio-box">
@@ -507,7 +509,7 @@ export function AccessLogPage({ user, token, logout }) {
                                             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                                         </svg>
                                     </div>
-                                    <div className="trio-val">2.8k+</div>
+                                    <div className="trio-val">{Number(selectedDoctorLog.doctor_total_audits) || 1}</div>
                                     <div className="trio-lbl">Verified Audits</div>
                                 </div>
                             </div>

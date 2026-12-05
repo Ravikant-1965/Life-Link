@@ -9,7 +9,7 @@ const cloudinary = require('cloudinary').v2;
 const { generateSecret, generateURI, verifySync } = require('otplib');
 const QRCode = require('qrcode');
 const { initDatabase, getDb } = require('./database');
-const { encryptText, decryptText } = require('./cryptoUtils');
+const { encryptText, decryptText, ensureEncryptionKeyConfigured } = require('./cryptoUtils');
 const { getMedicalNews } = require('./newsService');
 const {
     fetchCityAverageAqi,
@@ -236,6 +236,7 @@ const PORT = process.env.PORT || 3001;
 const JWT_SECRET = resolveJwtSecret();
 const DOCTOR_VERIFICATION_CODE = (process.env.DOCTOR_VERIFICATION_CODE || '').trim();
 const ADMIN_REVIEW_KEY = (process.env.ADMIN_REVIEW_KEY || '').trim();
+const RAG_SERVICE_URL = (process.env.RAG_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const allowedOrigins = new Set(
     [
         'http://localhost:5173',
@@ -264,7 +265,7 @@ app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     next();
 });
 
@@ -272,187 +273,6 @@ app.use((req, res, next) => {
     console.log(`${req.method} ${req.url}`);
     next();
 });
-
-async function seedDoctorProfilesAndLogs(db) {
-    try {
-        const defaultPasswordHash = bcrypt.hashSync('Doctor@123', 10);
-        const now = Date.now();
-
-        const fakeDoctors = [
-            {
-                name: 'Dr. Sarah Johnson',
-                email: 'dr.sarah.johnson@metrohealth.org',
-                password_hash: defaultPasswordHash,
-                license_number: 'MED-CARD-782104',
-                hospital: 'Metro Heart Super Specialty Hospital',
-                specialization: 'Cardiovascular Disease & Heart Failure',
-                department: 'Cardiology',
-                qualifications: 'MBBS, MD (Medicine), DM (Cardiology), FACC',
-                experience_years: '8 Years',
-                phone: '+1 (555) 382-9102',
-                avatar_url: '/doctors/dr_sarah_johnson.jpg',
-                bio: 'Senior Consultant Cardiologist specializing in acute coronary triage, cardiac electrophysiology, and non-invasive cardiovascular imaging.',
-                reason: 'Emergency Cardiac Rhythm Evaluation & ECG Review',
-                timeOffset: 2 * 60 * 60 * 1000 // 2 hours ago
-            },
-            {
-                name: 'Dr. Ching Ming Yu',
-                email: 'dr.chingming.yu@apexortho.com',
-                password_hash: defaultPasswordHash,
-                license_number: 'MED-ORTH-491022',
-                hospital: 'Apex Orthopedic & Trauma Institute',
-                specialization: 'Musculoskeletal Trauma & Joint Reconstruction',
-                department: 'Orthopedics',
-                qualifications: 'MBBS, MS (Orthopedics), M.Ch (Ortho)',
-                experience_years: '12 Years',
-                phone: '+1 (555) 749-1084',
-                avatar_url: '/doctors/dr_ching_ming_yu.jpg',
-                bio: 'Chief of Orthopedic Trauma specializing in complex fracture reduction, bone biomechanics, and post-traumatic joint stabilization.',
-                reason: 'Post-Fracture Bone Radiograph & Musculoskeletal Review',
-                timeOffset: 24 * 60 * 60 * 1000 // 1 day ago
-            },
-            {
-                name: 'Dr. Elena Rostova',
-                email: 'dr.elena.rostova@stjudeneuro.org',
-                password_hash: defaultPasswordHash,
-                license_number: 'MED-NEUR-630291',
-                hospital: 'St. Jude Neurosciences Centre',
-                specialization: 'Stroke Prevention & Cognitive Neurology',
-                department: 'Neurology',
-                qualifications: 'MBBS, MD, DM (Neurology)',
-                experience_years: '10 Years',
-                phone: '+1 (555) 492-7815',
-                avatar_url: '/doctors/dr_elena_rostova.jpg',
-                bio: 'Consultant Neurologist managing emergency acute stroke protocol, neurocritical assessments, and neuromuscular disorders.',
-                reason: 'Cranial Nerve Reflex & Neuro-motor Assessment',
-                timeOffset: 4 * 24 * 60 * 60 * 1000 // 4 days ago
-            },
-            {
-                name: 'Dr. Rajesh Sharma',
-                email: 'dr.rajesh.sharma@apollocare.org',
-                password_hash: defaultPasswordHash,
-                license_number: 'MED-EMER-551098',
-                hospital: 'Apollo Critical Care & Trauma Hospital',
-                specialization: 'Acute Trauma Life Support & Critical Care',
-                department: 'Emergency Medicine',
-                qualifications: 'MBBS, MD (Emergency Medicine), FEM (RCGP-UK)',
-                experience_years: '15 Years',
-                phone: '+91 98901 33456',
-                avatar_url: '/doctors/dr_rajesh_sharma.jpg',
-                bio: 'Director of Emergency Services focusing on rapid trauma triage, hemodynamic stabilization, and critical record verification.',
-                reason: 'Comprehensive Emergency Triage & Allergy Verification',
-                timeOffset: 7 * 24 * 60 * 60 * 1000 // 7 days ago
-            }
-        ];
-
-        const targetPatientHealthIds = ['LL-2KZAM', 'LL-KQGSX'];
-
-        for (const doc of fakeDoctors) {
-            let existingDoc = await db.prepare('SELECT id FROM doctors WHERE email = ? OR license_number = ?').get(doc.email, doc.license_number);
-            let doctorId;
-
-            if (!existingDoc) {
-                const res = await db.prepare(`
-                    INSERT INTO doctors (
-                        name, email, password_hash, license_number, hospital,
-                        specialization, department, qualifications, experience_years,
-                        phone, avatar_url, bio, verification_status, verified_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', datetime('now'))
-                `).run(
-                    doc.name, doc.email, doc.password_hash, doc.license_number, doc.hospital,
-                    doc.specialization, doc.department, doc.qualifications, doc.experience_years,
-                    doc.phone, doc.avatar_url, doc.bio
-                );
-                doctorId = Number(res.lastInsertRowid);
-            } else {
-                doctorId = existingDoc.id;
-                await db.prepare(`
-                    UPDATE doctors
-                    SET
-                        name = ?,
-                        hospital = ?,
-                        specialization = ?,
-                        department = ?,
-                        qualifications = ?,
-                        experience_years = ?,
-                        phone = ?,
-                        avatar_url = ?,
-                        bio = ?,
-                        verification_status = 'verified'
-                    WHERE id = ?
-                `).run(
-                    doc.name, doc.hospital, doc.specialization, doc.department,
-                    doc.qualifications, doc.experience_years, doc.phone,
-                    doc.avatar_url, doc.bio, doctorId
-                );
-            }
-
-            for (const healthId of targetPatientHealthIds) {
-                const existingLog = await db.prepare(`
-                    SELECT id FROM access_logs
-                    WHERE health_id = ? AND doctor_license = ?
-                `).get(healthId, doc.license_number);
-
-                const accessedAt = new Date(now - doc.timeOffset).toISOString();
-
-                if (!existingLog) {
-                    await db.prepare(`
-                        INSERT INTO access_logs (
-                            health_id, doctor_id, doctor_name, doctor_email, doctor_license,
-                            department, hospital, specialization, qualifications, experience_years,
-                            phone, avatar_url, access_reason, accessed_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    `).run(
-                        healthId, doctorId, doc.name, doc.email, doc.license_number,
-                        doc.department, doc.hospital, doc.specialization, doc.qualifications,
-                        doc.experience_years, doc.phone, doc.avatar_url, doc.reason, accessedAt
-                    );
-                } else {
-                    await db.prepare(`
-                        UPDATE access_logs
-                        SET
-                            doctor_id = ?,
-                            doctor_name = ?,
-                            doctor_email = ?,
-                            department = ?,
-                            hospital = ?,
-                            specialization = ?,
-                            qualifications = ?,
-                            experience_years = ?,
-                            phone = ?,
-                            avatar_url = ?,
-                            access_reason = ?
-                        WHERE id = ?
-                    `).run(
-                        doctorId, doc.name, doc.email, doc.department, doc.hospital,
-                        doc.specialization, doc.qualifications, doc.experience_years,
-                        doc.phone, doc.avatar_url, doc.reason, existingLog.id
-                    );
-                }
-            }
-        }
-        // Ensure medical profile exists for user 1 (Ravi kant) so doctors can lookup his record
-        const user1 = await db.prepare('SELECT id, name FROM users WHERE id = 1').get();
-        if (user1) {
-            const p1 = await db.prepare('SELECT id FROM profiles WHERE user_id = 1').get();
-            if (!p1) {
-                await db.prepare(`
-                    INSERT INTO profiles (
-                        user_id, full_name, blood_group, date_of_birth, age, gender,
-                        allergies, chronic_conditions, emergency_contact_name, emergency_contact_phone
-                    ) VALUES (1, 'Ravi kant', 'O+', '1998-05-14', 28, 'Male', 'Penicillin', 'Mild Asthma', 'Emergency Contact', '+91 98765 43210')
-                `).run();
-            }
-        }
-
-        // Backfill department for legacy doctors if blank
-        await db.prepare("UPDATE doctors SET department = specialization WHERE (department = '' OR department IS NULL) AND specialization != ''").run();
-
-        console.log('Seeded 4 fake doctor profiles & access logs for Ravi kant and Ravi Mishra successfully.');
-    } catch (err) {
-        console.error('Error seeding doctor profiles:', err.message);
-    }
-}
 
 function generateHealthId() {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -714,13 +534,13 @@ async function fetchEmergencyProfile(healthId, doctor) {
             doctor.name,
             doctor.email,
             doctor.license_number,
-            doctor.department || doctor.specialization || 'Cardiology',
-            doctor.hospital || 'Hospital',
-            doctor.specialization || doctor.department || 'Specialist',
-            doctor.qualifications || 'MBBS, MD',
-            doctor.experience_years || '8 Years',
-            doctor.phone || '+91 98000 00000',
-            doctor.avatar_url || '/doctors/dr_sarah_johnson.jpg',
+            doctor.department || doctor.specialization || '',
+            doctor.hospital || '',
+            doctor.specialization || doctor.department || '',
+            doctor.qualifications || '',
+            doctor.experience_years || '',
+            doctor.phone || '',
+            doctor.avatar_url || '/doctor_consultation.jpg',
             'Emergency Clinical Lookup & Health Record Audit',
             new Date().toISOString()
         );
@@ -789,19 +609,24 @@ app.get('/api/visitors', async (_req, res) => {
     try {
         const db = getDb();
         const row = await db.prepare('SELECT value FROM site_stats WHERE key = ?').get('total_visitors');
-        const count = row ? Number(row.value) : 1428;
+        const count = row ? Number(row.value) : 0;
         res.send({ count });
     } catch (_err) {
-        res.status(500).send({ message: 'Failed to fetch visitor count', count: 1428 });
+        res.status(500).send({ message: 'Failed to fetch visitor count', count: 0 });
     }
 });
 
 app.post('/api/visitors/increment', async (_req, res) => {
     try {
         const db = getDb();
+        const existing = await db.prepare('SELECT value FROM site_stats WHERE key = ?').get('total_visitors');
+        if (!existing) {
+            await db.prepare('INSERT INTO site_stats (key, value) VALUES (?, ?)').run('total_visitors', 1);
+            return res.send({ count: 1 });
+        }
         await db.prepare('UPDATE site_stats SET value = value + 1 WHERE key = ?').run('total_visitors');
         const row = await db.prepare('SELECT value FROM site_stats WHERE key = ?').get('total_visitors');
-        const count = row ? Number(row.value) : 1429;
+        const count = row ? Number(row.value) : 1;
         res.send({ count });
     } catch (_err) {
         res.status(500).send({ message: 'Failed to increment visitor count' });
@@ -1112,7 +937,7 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
 
             // 1.A Try Python RAG microservice streaming endpoint (local / sidecar)
             try {
-                const pythonStreamRes = await fetch('http://127.0.0.1:8000/chat/stream', {
+                const pythonStreamRes = await fetch(`${RAG_SERVICE_URL}/chat/stream`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1265,7 +1090,7 @@ app.post('/api/chat', checkPatientAuth, async (req, res) => {
 
         // Connect to LifeLink Python RAG microservice (FastAPI + ChromaDB)
         try {
-            const pythonRes = await fetch('http://127.0.0.1:8000/chat', {
+            const pythonRes = await fetch(`${RAG_SERVICE_URL}/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2130,7 +1955,7 @@ app.post('/api/documents/upload', checkPatientAuth, (req, res) => {
 
             // Automatically index text into Python ChromaDB vector store if available
             if (extractedText) {
-                fetch('http://127.0.0.1:8000/documents/index-text', {
+                fetch(`${RAG_SERVICE_URL}/documents/index-text`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2305,7 +2130,7 @@ app.delete('/api/documents/:id', checkPatientAuth, async (req, res) => {
         await db.prepare('DELETE FROM patient_documents WHERE id = ?').run(doc.id);
 
         // Delete from Python ChromaDB vector store if service is running
-        fetch('http://127.0.0.1:8000/documents/delete', {
+        fetch(`${RAG_SERVICE_URL}/documents/delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2572,8 +2397,8 @@ app.post('/api/doctors/register', async (req, res) => {
         hospital.trim(),
         specialization.trim(),
         (department || specialization || '').trim(),
-        (qualifications || 'MBBS, MD').trim(),
-        (experienceYears || '5 Years').trim(),
+        (qualifications || '').trim(),
+        (experienceYears || '').trim(),
         (phone || '').trim(),
         (avatarUrl || '/doctor_consultation.jpg').trim(),
         (bio || '').trim(),
@@ -3118,13 +2943,13 @@ app.post('/api/doctor/patient/:healthId/access', checkDoctorAuth, async (req, re
         doctor.name,
         doctor.email,
         doctor.license_number,
-        doctor.department || doctor.specialization || 'Cardiology',
-        doctor.hospital || 'Medical Center',
-        doctor.specialization || doctor.department || 'Specialist',
-        doctor.qualifications || 'MBBS, MD',
-        doctor.experience_years || '8 Years',
-        doctor.phone || '+91 98000 00000',
-        doctor.avatar_url || '/doctors/dr_sarah_johnson.jpg',
+        doctor.department || doctor.specialization || '',
+        doctor.hospital || '',
+        doctor.specialization || doctor.department || '',
+        doctor.qualifications || '',
+        doctor.experience_years || '',
+        doctor.phone || '',
+        doctor.avatar_url || '/doctor_consultation.jpg',
         'Direct Doctor Session Access & Clinical Audit',
         new Date().toISOString()
     );
@@ -3193,18 +3018,24 @@ app.get('/api/access-log', checkPatientAuth, async (req, res) => {
             l.id,
             l.health_id,
             l.doctor_id,
-            COALESCE(d.name, l.doctor_name, 'Verified Doctor') AS doctor_name,
-            COALESCE(d.email, l.doctor_email, 'doctor@lifelink.org') AS doctor_email,
-            COALESCE(d.license_number, l.doctor_license, 'MCI-VERIFIED') AS doctor_license,
-            COALESCE(d.hospital, l.hospital, 'General Hospital') AS hospital,
-            COALESCE(d.department, l.department, d.specialization, l.specialization, 'General Medicine') AS department,
-            COALESCE(d.specialization, l.specialization, d.department, 'Specialist') AS specialization,
-            COALESCE(d.qualifications, l.qualifications, 'MBBS, MD') AS qualifications,
-            COALESCE(d.experience_years, l.experience_years, '8 Years') AS experience_years,
-            COALESCE(d.phone, l.phone, '+1 (555) 000-0000') AS phone,
-            COALESCE(d.avatar_url, l.avatar_url, '/doctor_consultation.jpg') AS avatar_url,
-            COALESCE(d.bio, 'Certified medical professional practicing under approved medical council standards.') AS bio,
-            COALESCE(l.access_reason, 'Emergency clinical records lookup & review') AS access_reason,
+            COALESCE(NULLIF(d.name, ''), NULLIF(l.doctor_name, ''), 'Verified Doctor') AS doctor_name,
+            COALESCE(NULLIF(d.email, ''), NULLIF(l.doctor_email, ''), '') AS doctor_email,
+            COALESCE(NULLIF(d.license_number, ''), NULLIF(l.doctor_license, ''), '') AS doctor_license,
+            COALESCE(NULLIF(d.hospital, ''), NULLIF(l.hospital, ''), 'Not specified') AS hospital,
+            COALESCE(NULLIF(d.department, ''), NULLIF(l.department, ''), NULLIF(d.specialization, ''), NULLIF(l.specialization, ''), 'Not specified') AS department,
+            COALESCE(NULLIF(d.specialization, ''), NULLIF(l.specialization, ''), NULLIF(d.department, ''), 'Not specified') AS specialization,
+            COALESCE(NULLIF(d.qualifications, ''), NULLIF(l.qualifications, ''), '') AS qualifications,
+            COALESCE(NULLIF(d.experience_years, ''), NULLIF(l.experience_years, ''), '') AS experience_years,
+            COALESCE(NULLIF(d.phone, ''), NULLIF(l.phone, ''), '') AS phone,
+            COALESCE(NULLIF(d.avatar_url, ''), NULLIF(l.avatar_url, ''), '/doctor_consultation.jpg') AS avatar_url,
+            COALESCE(NULLIF(d.bio, ''), 'Licensed medical practitioner verified on Life-Link.') AS bio,
+            COALESCE(NULLIF(l.access_reason, ''), 'Emergency clinical records lookup & review') AS access_reason,
+            (
+                SELECT COUNT(*)
+                FROM access_logs al
+                WHERE (l.doctor_id IS NOT NULL AND al.doctor_id = l.doctor_id)
+                   OR (l.doctor_license IS NOT NULL AND l.doctor_license != '' AND al.doctor_license = l.doctor_license)
+            ) AS doctor_total_audits,
             l.accessed_at
         FROM access_logs l
         LEFT JOIN doctors d ON l.doctor_id = d.id
@@ -3224,19 +3055,29 @@ app.post('/api/access-log/offline-sync', checkDoctorAuth, async (req, res) => {
     const db = getDb();
     const insertStmt = db.prepare(`
         INSERT INTO access_logs (
-            health_id, doctor_id, doctor_name, doctor_email, doctor_license, accessed_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
+            health_id, doctor_id, doctor_name, doctor_email, doctor_license,
+            department, hospital, specialization, qualifications, experience_years,
+            phone, avatar_url, access_reason, accessed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     let insertedCount = 0;
     for (const log of logs) {
-        if (log && log.healthId) {
+        if (log && log.healthId && isValidHealthId(log.healthId)) {
             await insertStmt.run(
                 log.healthId.trim().toUpperCase(),
                 req.doctor.id,
                 req.doctor.name,
                 req.doctor.email,
                 req.doctor.license_number,
+                req.doctor.department || req.doctor.specialization || '',
+                req.doctor.hospital || '',
+                req.doctor.specialization || req.doctor.department || '',
+                req.doctor.qualifications || '',
+                req.doctor.experience_years || '',
+                req.doctor.phone || '',
+                req.doctor.avatar_url || '/doctor_consultation.jpg',
+                'Offline Emergency Access Audit (Synced)',
                 log.accessedAt || new Date().toISOString()
             );
             insertedCount++;
@@ -3248,8 +3089,8 @@ app.post('/api/access-log/offline-sync', checkDoctorAuth, async (req, res) => {
 
 async function startServer() {
     try {
+        ensureEncryptionKeyConfigured();
         await initDatabase();
-        await seedDoctorProfilesAndLogs(getDb());
 
         const server = app.listen(PORT, () => {
             console.log('\nLife Link backend is running!');

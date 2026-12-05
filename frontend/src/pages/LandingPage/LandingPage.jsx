@@ -13,7 +13,7 @@ const PROJECT_MOTTOS = [
 
 export function LandingPage({ user, doctor, logout, logoutDoctor }) {
     const [openFaq, setOpenFaq] = useState(null);
-    const [visitorCount, setVisitorCount] = useState(1428);
+    const [visitorCount, setVisitorCount] = useState(0);
     const [isChoiceModalOpen, setIsChoiceModalOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const hasIncrementedRef = useRef(false);
@@ -70,7 +70,7 @@ export function LandingPage({ user, doctor, logout, logoutDoctor }) {
                 }
             })
             .catch(() => {
-                const currentVisits = parseInt(localStorage.getItem('lifelink_visit_count') || '1428', 10);
+                const currentVisits = parseInt(localStorage.getItem('lifelink_visit_count') || '0', 10);
                 const updatedVisits = currentVisits + 1;
                 localStorage.setItem('lifelink_visit_count', updatedVisits.toString());
                 setVisitorCount(updatedVisits);

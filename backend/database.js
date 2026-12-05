@@ -131,7 +131,15 @@ async function initDatabase() {
             specialization       TEXT    NOT NULL DEFAULT '',
             verification_status  TEXT    NOT NULL DEFAULT 'pending',
             verified_at          TEXT,
-            created_at           TEXT    DEFAULT (datetime('now'))
+            created_at           TEXT    DEFAULT (datetime('now')),
+            mfa_secret           TEXT,
+            mfa_enabled          INTEGER NOT NULL DEFAULT 0,
+            department           TEXT    NOT NULL DEFAULT '',
+            qualifications       TEXT    NOT NULL DEFAULT '',
+            experience_years     TEXT    NOT NULL DEFAULT '',
+            phone                TEXT    NOT NULL DEFAULT '',
+            avatar_url           TEXT    NOT NULL DEFAULT '',
+            bio                  TEXT    NOT NULL DEFAULT ''
         )
     `);
 
@@ -170,13 +178,21 @@ async function initDatabase() {
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS access_logs (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            health_id       TEXT    NOT NULL,
-            doctor_id       INTEGER,
-            doctor_name     TEXT,
-            doctor_email    TEXT,
-            doctor_license  TEXT,
-            accessed_at     TEXT    NOT NULL
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            health_id         TEXT    NOT NULL,
+            doctor_id         INTEGER,
+            doctor_name       TEXT,
+            doctor_email      TEXT,
+            doctor_license    TEXT,
+            department        TEXT,
+            hospital          TEXT,
+            specialization    TEXT,
+            qualifications    TEXT,
+            experience_years  TEXT,
+            phone             TEXT,
+            avatar_url        TEXT,
+            access_reason     TEXT,
+            accessed_at       TEXT    NOT NULL
         )
     `);
 
@@ -288,6 +304,29 @@ async function initDatabase() {
     const chatCols = new Set(db.prepare('PRAGMA table_info(chat_threads)').all().map((c) => c.name));
     if (!chatCols.has('is_archived')) {
         db.exec('ALTER TABLE chat_threads ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0');
+    }
+
+    const doctorCols = new Set(db.prepare('PRAGMA table_info(doctors)').all().map((c) => c.name));
+    for (const [col, def] of [
+        ['mfa_secret', 'TEXT'],
+        ['mfa_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+        ['department', "TEXT NOT NULL DEFAULT ''"],
+        ['qualifications', "TEXT NOT NULL DEFAULT ''"],
+        ['experience_years', "TEXT NOT NULL DEFAULT ''"],
+        ['phone', "TEXT NOT NULL DEFAULT ''"],
+        ['avatar_url', "TEXT NOT NULL DEFAULT ''"],
+        ['bio', "TEXT NOT NULL DEFAULT ''"]
+    ]) {
+        if (!doctorCols.has(col)) {
+            db.exec(`ALTER TABLE doctors ADD COLUMN ${col} ${def}`);
+        }
+    }
+
+    const logCols = new Set(db.prepare('PRAGMA table_info(access_logs)').all().map((c) => c.name));
+    for (const col of ['department', 'hospital', 'specialization', 'qualifications', 'experience_years', 'phone', 'avatar_url', 'access_reason']) {
+        if (!logCols.has(col)) {
+            db.exec(`ALTER TABLE access_logs ADD COLUMN ${col} TEXT`);
+        }
     }
     return db;
 }
