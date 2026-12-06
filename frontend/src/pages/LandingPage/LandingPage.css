@@ -236,12 +236,15 @@
 .hero-btn-primary {
   color: #ffffff;
   background-color: #018ABE;
-  box-shadow: 0 6px 16px rgba(1, 138, 190, 0.22);
+  border: none;
+  outline: none;
+  box-shadow: none;
+  cursor: pointer;
 }
 
 .hero-btn-primary:hover {
   background-color: #016f99;
-  box-shadow: 0 8px 20px rgba(1, 138, 190, 0.3);
+  box-shadow: none;
   transform: translateY(-1px);
 }
 
@@ -1768,8 +1771,7 @@
   }
 
   .testimonial-box-topbar {
-    margin-bottom: 14px;
-    padding-bottom: 12px;
+    display: none;
   }
 
   .testimonial-story-pill {

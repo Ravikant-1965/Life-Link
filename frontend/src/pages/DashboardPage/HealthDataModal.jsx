@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link } from 'react-router-dom';
+import api from '../../api';
 
 export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, token }) {
     const [activeTab, setActiveTab] = useState('clinical'); // 'clinical' | 'documents' | 'medications' | 'qr'
@@ -28,14 +29,13 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
         if (!token) return;
         setLoadingDocs(true);
         try {
-            const res = await fetch('/api/documents', {
+            const res = await api.get('/api/documents', {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
             });
-            const data = await res.json();
-            if (res.ok && data.documents) {
-                setCloudDocs(data.documents);
+            if (res.data?.documents) {
+                setCloudDocs(res.data.documents);
             }
         } catch (err) {
             console.error('Failed to fetch cloud documents:', err);
@@ -118,19 +118,12 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
             formData.append('file', selectedFile);
             formData.append('category', selectedCategory);
 
-            const res = await fetch('/api/documents/upload', {
-                method: 'POST',
+            await api.post('/api/documents/upload', formData, {
                 headers: {
-                    Authorization: `Bearer ${token}`
-                },
-                body: formData
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'multipart/form-data'
+                }
             });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.message || 'Upload failed');
-            }
 
             setUploadStatus({
                 type: 'success',
@@ -143,9 +136,10 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
             await fetchCloudDocuments();
             setTimeout(() => setUploadStatus({ type: null, message: '' }), 4500);
         } catch (err) {
+            const errMsg = err.response?.data?.message || err.message || 'An error occurred while uploading.';
             setUploadStatus({
                 type: 'error',
-                message: err.message || 'An error occurred while uploading.'
+                message: errMsg
             });
         } finally {
             setUploading(false);
@@ -155,19 +149,19 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
     const handleViewDocument = async (doc) => {
         setActionDocId(doc.id);
         try {
-            const res = await fetch(`/api/documents/${doc.id}/view`, {
+            const res = await api.get(`/api/documents/${doc.id}/view`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
             });
-            const data = await res.json();
-            if (res.ok && data.viewUrl) {
+            const data = res.data;
+            if (data?.viewUrl) {
                 window.open(data.viewUrl, '_blank', 'noopener,noreferrer');
             } else {
-                alert(data.message || 'Unable to open document view.');
+                alert(data?.message || 'Unable to open document view.');
             }
         } catch (err) {
-            alert('Error generating preview link: ' + err.message);
+            alert('Error generating preview link: ' + (err.response?.data?.message || err.message));
         } finally {
             setActionDocId(null);
         }
@@ -176,13 +170,13 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
     const handleDownloadDocument = async (doc) => {
         setActionDocId(doc.id);
         try {
-            const res = await fetch(`/api/documents/${doc.id}/download`, {
+            const res = await api.get(`/api/documents/${doc.id}/download`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
             });
-            const data = await res.json();
-            if (res.ok && data.downloadUrl) {
+            const data = res.data;
+            if (data?.downloadUrl) {
                 const link = document.createElement('a');
                 link.href = data.downloadUrl;
                 link.setAttribute('download', data.fileName || doc.file_name);
@@ -190,10 +184,10 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
                 link.click();
                 document.body.removeChild(link);
             } else {
-                alert(data.message || 'Unable to initiate download.');
+                alert(data?.message || 'Unable to initiate download.');
             }
         } catch (err) {
-            alert('Error generating download link: ' + err.message);
+            alert('Error generating download link: ' + (err.response?.data?.message || err.message));
         } finally {
             setActionDocId(null);
         }
@@ -206,20 +200,14 @@ export function HealthDataModal({ isOpen, onClose, profile, user, qrCodeValue, t
 
         setActionDocId(doc.id);
         try {
-            const res = await fetch(`/api/documents/${doc.id}`, {
-                method: 'DELETE',
+            await api.delete(`/api/documents/${doc.id}`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
             });
-            const data = await res.json();
-            if (res.ok) {
-                setCloudDocs((prev) => prev.filter((d) => d.id !== doc.id));
-            } else {
-                alert(data.message || 'Failed to delete document.');
-            }
+            setCloudDocs((prev) => prev.filter((d) => d.id !== doc.id));
         } catch (err) {
-            alert('Error deleting document: ' + err.message);
+            alert('Error deleting document: ' + (err.response?.data?.message || err.message));
         } finally {
             setActionDocId(null);
         }

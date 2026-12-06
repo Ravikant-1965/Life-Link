@@ -55,6 +55,22 @@ function formatLineWithMarkdown(line, lIdx, isLast) {
     );
 }
 
+const createFreshChatObject = () => ({
+    id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: 'New Health Inquiry',
+    isArchived: false,
+    createdAt: new Date().toISOString(),
+    messages: []
+});
+
+const isBlankDraftChat = (chat) => (
+    Boolean(chat)
+    && !chat.isArchived
+    && Array.isArray(chat.messages)
+    && chat.messages.length === 0
+    && (chat.title === 'New Health Inquiry' || !chat.title)
+);
+
 export function DashboardPage({ user, token, logout }) {
     // Navigation / auth check
     const navigate = useNavigate();
@@ -95,32 +111,28 @@ export function DashboardPage({ user, token, logout }) {
     const [brokenImageIds, setBrokenImageIds] = useState(() => new Set());
 
     // Chat Sessions & Messages state (Persisted in Neon Cloud PostgreSQL with localStorage fallback)
+    // Always open on a fresh New Chat on login while preserving previous conversations in history.
     const storageKeyChats = `lifelink_chats_${user?.id || 'anon'}`;
     const [chats, setChats] = useState(() => {
+        let existing = [];
         try {
             const saved = localStorage.getItem(storageKeyChats);
-            if (saved) return JSON.parse(saved);
-        } catch (_e) {}
-        return [
-            {
-                id: 'chat-initial',
-                title: 'Medical Profile Analysis',
-                createdAt: new Date().toISOString(),
-                messages: [
-                    {
-                        role: 'assistant',
-                        content: `Hello ${user?.name || 'there'}! I am your Life-Link Health Assistant.\n\nI am connected to your encrypted Health ID (${user?.healthId}). I can answer questions about your recorded allergies, active medications, blood group, or explain newly uploaded reports and medical news. How can I assist you today?`,
-                        referencedRecords: ['Connected to Health ID: ' + (user?.healthId || 'Secure ID')],
-                        timestamp: new Date().toISOString()
-                    }
-                ]
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                if (Array.isArray(parsed)) existing = parsed;
             }
-        ];
+        } catch (_e) {}
+
+        const existingBlank = existing.find(isBlankDraftChat);
+        if (existingBlank) {
+            return existing;
+        }
+        return [createFreshChatObject(), ...existing];
     });
 
     const [activeChatId, setActiveChatId] = useState(() => {
-        const firstActive = chats.find((c) => !c.isArchived);
-        return firstActive?.id || chats[0]?.id || 'chat-initial';
+        const blank = chats.find(isBlankDraftChat);
+        return blank?.id || chats[0]?.id;
     });
     const [inputText, setInputText] = useState('');
     const [isSending, setIsSending] = useState(false);
@@ -130,6 +142,9 @@ export function DashboardPage({ user, token, logout }) {
     const chatEndRef = useRef(null);
     const textareaRef = useRef(null);
     const abortControllerRef = useRef(null);
+    const sidebarProfileMenuRef = useRef(null);
+    const topProfileMenuRef = useRef(null);
+    const hasAppliedLoginNewChatRef = useRef(false);
 
     const resizeTextarea = useCallback(() => {
         if (textareaRef.current) {
@@ -161,14 +176,6 @@ export function DashboardPage({ user, token, logout }) {
         tts.stopSpeaking();
     }, [activeChatId, tts.stopSpeaking]);
 
-    const createFreshChatObject = () => ({
-        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: 'New Health Inquiry',
-        isArchived: false,
-        createdAt: new Date().toISOString(),
-        messages: []
-    });
-
     const syncNewChatToCloud = (chatObj) => {
         if (!token || !chatObj) return;
         api.post('/api/chats', { id: chatObj.id, title: chatObj.title }, {
@@ -176,15 +183,50 @@ export function DashboardPage({ user, token, logout }) {
         }).catch((err) => console.warn('Cloud chat creation sync error:', err));
     };
 
-    // Close open 3-dots chat menu on outside click
+    // Close open profile dropdowns, sidebar profile popover, and chat menus when clicking outside or pressing Escape
     useEffect(() => {
-        if (!openChatMenuId) return undefined;
-        const handleOutside = () => setOpenChatMenuId(null);
-        window.addEventListener('click', handleOutside);
-        return () => window.removeEventListener('click', handleOutside);
-    }, [openChatMenuId]);
+        if (!openChatMenuId && !isProfileDropdownOpen && !isSidebarProfileMenuOpen) {
+            return undefined;
+        }
+        const handleOutsidePointerDown = (event) => {
+            if (
+                isSidebarProfileMenuOpen
+                && sidebarProfileMenuRef.current
+                && !sidebarProfileMenuRef.current.contains(event.target)
+            ) {
+                setIsSidebarProfileMenuOpen(false);
+            }
+            if (
+                isProfileDropdownOpen
+                && topProfileMenuRef.current
+                && !topProfileMenuRef.current.contains(event.target)
+            ) {
+                setIsProfileDropdownOpen(false);
+            }
+            if (
+                openChatMenuId
+                && !event.target.closest?.('.chat-item-dropdown')
+                && !event.target.closest?.('.chat-item-menu-btn')
+            ) {
+                setOpenChatMenuId(null);
+            }
+        };
+        const handleEscape = (event) => {
+            if (event.key === 'Escape') {
+                setOpenChatMenuId(null);
+                setIsProfileDropdownOpen(false);
+                setIsSidebarProfileMenuOpen(false);
+            }
+        };
+        document.addEventListener('pointerdown', handleOutsidePointerDown);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('pointerdown', handleOutsidePointerDown);
+            document.removeEventListener('keydown', handleEscape);
+        };
+    }, [openChatMenuId, isProfileDropdownOpen, isSidebarProfileMenuOpen]);
 
-    // Fetch cloud chat sessions from Neon PostgreSQL
+    // Fetch cloud chat sessions from Neon PostgreSQL while starting on a fresh New Chat on login
     useEffect(() => {
         let isMounted = true;
         const fetchCloudChats = async () => {
@@ -194,19 +236,32 @@ export function DashboardPage({ user, token, logout }) {
                     headers: { Authorization: `Bearer ${token}` }
                 });
                 if (isMounted && res.data && Array.isArray(res.data.chats)) {
-                    if (res.data.chats.length > 0) {
-                        const activeFromCloud = res.data.chats.filter((c) => !c.isArchived);
+                    const cloudChats = res.data.chats;
+                    const existingBlank = cloudChats.find(isBlankDraftChat);
+
+                    if (!hasAppliedLoginNewChatRef.current) {
+                        hasAppliedLoginNewChatRef.current = true;
+                        if (existingBlank) {
+                            setChats(cloudChats);
+                            setActiveChatId(existingBlank.id);
+                        } else {
+                            const freshChat = createFreshChatObject();
+                            setChats([freshChat, ...cloudChats]);
+                            setActiveChatId(freshChat.id);
+                            syncNewChatToCloud(freshChat);
+                        }
+                    } else if (cloudChats.length > 0) {
+                        const activeFromCloud = cloudChats.filter((c) => !c.isArchived);
                         if (activeFromCloud.length === 0) {
                             const freshChat = createFreshChatObject();
-                            setChats([freshChat, ...res.data.chats]);
+                            setChats([freshChat, ...cloudChats]);
                             setActiveChatId(freshChat.id);
                             syncNewChatToCloud(freshChat);
                         } else {
-                            setChats(res.data.chats);
-                            setActiveChatId((prev) => {
-                                const exists = activeFromCloud.some((c) => c.id === prev);
-                                return exists ? prev : activeFromCloud[0].id;
-                            });
+                            setChats(cloudChats);
+                            setActiveChatId((prev) => (
+                                activeFromCloud.some((c) => c.id === prev) ? prev : activeFromCloud[0].id
+                            ));
                         }
                     }
                 }
@@ -848,7 +903,7 @@ export function DashboardPage({ user, token, logout }) {
                     REQUIREMENT 2 (Part A): PROFILE SECTION AT BOTTOM OF SIDEBAR
                     Contains all required settings and separate 'Health Data' section
                 ========================================================================= */}
-                <div className="sidebar-footer-profile">
+                <div className="sidebar-footer-profile" ref={sidebarProfileMenuRef}>
                     {/* User Profile Card */}
                     <div
                         className="sidebar-user-card"
@@ -985,7 +1040,7 @@ export function DashboardPage({ user, token, logout }) {
                     ========================================================================= */}
                     <div className="top-header-right">
                         {/* Top-Right Profile Section & Settings */}
-                        <div className="top-profile-menu-wrap">
+                        <div className="top-profile-menu-wrap" ref={topProfileMenuRef}>
                             <button
                                 className="top-profile-trigger"
                                 onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}

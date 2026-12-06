@@ -17,6 +17,27 @@ export function LandingPage({ user, doctor, logout, logoutDoctor }) {
     const [isChoiceModalOpen, setIsChoiceModalOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const hasIncrementedRef = useRef(false);
+    const mobileNavRef = useRef(null);
+
+    useEffect(() => {
+        if (!mobileMenuOpen) return undefined;
+        const handleOutside = (event) => {
+            if (mobileNavRef.current && !mobileNavRef.current.contains(event.target)) {
+                setMobileMenuOpen(false);
+            }
+        };
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                setMobileMenuOpen(false);
+            }
+        };
+        document.addEventListener('pointerdown', handleOutside);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', handleOutside);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [mobileMenuOpen]);
 
     // Typewriter effect state for project goal motto (cycles every ~15 seconds)
     const [mottoIndex, setMottoIndex] = useState(0);
@@ -83,22 +104,22 @@ export function LandingPage({ user, doctor, logout, logoutDoctor }) {
 
     const testimonials = [
         {
-            rating: 4,
-            quote: "Setting up my health profile and adding emergency records was completely effortless. The platform made it simple to store critical medical data, and everything is clearly laid out from start to finish.",
+            rating: 5,
+            quote: "Competing in a Health Room wellness game with friends made tracking sleep, hydration, vitals, and even our live city AQI super motivating — and only our scores and ranks appear on the leaderboard while my medical history stays 100% private.",
             author: "Nabila S.",
             role: "Verified Patient",
             image: "/testimonial_user.jpg"
         },
         {
             rating: 5,
-            quote: "Life Link gives my patients and emergency team complete peace of mind. Verified doctors can view emergency contacts, allergies, and medication photos in real-time when every minute matters.",
+            quote: "Life Link's AI RAG assistant changes how patients prepare for visits. They upload complex multi-page lab PDFs, ask natural questions by voice or text, and get clear answers grounded directly in their own reports with exact page citations.",
             author: "Dr. Sarah Chen",
             role: "Internal Medicine",
             image: "/doctors/dr_sarah_johnson.jpg"
         },
         {
             rating: 5,
-            quote: "During severe trauma in ambulance transit, instant offline visibility into blood group, chronic conditions, and surgical history prevents fatal drug interactions before arriving at the ER.",
+            quote: "The live Health News feed keeps patients updated with real-time clinical advisories from WHO, BBC Health, NYTimes Health, and NIH — and with one click they can discuss any medical breakthrough right inside the AI chat.",
             author: "Dr. Rajesh Sharma",
             role: "Emergency Trauma Specialist",
             image: "/doctors/dr_rajesh_sharma.jpg"
@@ -122,7 +143,7 @@ export function LandingPage({ user, doctor, logout, logoutDoctor }) {
 
     return (
         <div className="landing-page">
-            <nav className="landing-nav">
+            <nav className="landing-nav" ref={mobileNavRef}>
                 <div className="nav-logo">
                     <img src="/logo_cross.png" alt="Life Link Cross Logo" className="logo-cross-img" />
                     <div>
