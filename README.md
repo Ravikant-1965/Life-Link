@@ -1,112 +1,261 @@
-# Life-Link
+<div align="center">
 
-**Emergency Health Identity Platform & AI Clinical Companion**
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:018ABE,100:0f172a&height=210&section=header&text=Life-Link&fontSize=62&fontColor=ffffff&animation=fadeIn&fontAlignY=35&desc=Emergency%20Health%20Identity%20%C2%B7%20RAG%20Clinical%20AI%20%C2%B7%20Verified%20Doctor%20Portal&descAlignY=57&descSize=18" width="100%"/>
 
-Life-Link bridges patients and verified emergency doctors with encrypted medical identities, scannable QR access cards, cloud medical record storage, live health news, multiplayer wellness challenges, and an AI RAG clinical assistant.
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&size=20&duration=3000&pause=900&color=018ABE&center=true&vCenter=true&width=780&lines=Encrypted+Emergency+Health+IDs+with+Instant+QR+Lookup;Python+FastAPI+%2B+ChromaDB+RAG+with+Page-Level+Citations;Hybrid+Voice+Dictation%2C+TTS+Playback+%26+Cloud+Medical+Vault;Verified+Doctor+Portal%2C+Live+Health+News+%26+Health+Rooms" alt="Typing SVG"/>
 
----
+<br/><br/>
 
-## Live Deployment
+![React](https://img.shields.io/badge/Frontend-React_18_%2B_Vite-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Node.js](https://img.shields.io/badge/Backend-Node.js_22_%2B_Express-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![FastAPI](https://img.shields.io/badge/RAG_Service-Python_FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/Database-Neon_PostgreSQL_%2F_SQLite-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Cloudflare R2](https://img.shields.io/badge/Storage-Cloudflare_R2_%2B_Cloudinary-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
 
-- **Frontend (Vercel):** [https://life-link-fawn.vercel.app](https://life-link-fawn.vercel.app)
-- **Backend API (Render — Node.js):** `https://life-link-zjyg.onrender.com` (`/api/health`)
-- **RAG Microservice (Render — Python):** `https://life-link-rag.onrender.com` (`/health`)
+<br/>
 
----
+| Service | Platform | Live Endpoint |
+|---|---|---|
+| **Web App (SPA)** | Vercel | [`life-link-fawn.vercel.app`](https://life-link-fawn.vercel.app) |
+| **Core Backend API** | Render (`Node.js`) | [`life-link-zjyg.onrender.com/api/health`](https://life-link-zjyg.onrender.com/api/health) |
+| **RAG Microservice** | Render (`Python 3`) | [`life-link-rag.onrender.com/health`](https://life-link-rag.onrender.com/health) |
 
-## Key Features
+</div>
 
-### 1. Encrypted Health Identity & Emergency QR Card
-- Every patient receives a unique `LL-XXXXX` Health ID on signup along with a QR code pointing to `/doctor/portal?healthId=LL-XXXXX`.
-- Sensitive clinical fields (blood group, allergies, chronic conditions, medications, surgeries, emergency contacts, vitals, and lifestyle details) are encrypted at rest with **AES-256-GCM** (`backend/cryptoUtils.js`).
-- Voluntary two-step onboarding (`/register` -> `/edit-profile`) lets users skip optional fields and complete or update them anytime.
+<br/>
 
-### 2. Verified Doctor Portal & Patient Access Audit Log
-- Doctors register separately (`/doctor/register`) with medical license, hospital, specialization, and verification code (or admin review), with optional **TOTP Multi-Factor Authentication (MFA)** (`otplib`).
-- Verified doctors unlock a patient's emergency summary, uploaded scans/PDFs, and medication photos via Health ID or QR code for timed **30-minute sessions** (`/doctor/portal`).
-- Every doctor lookup (online or synced from offline emergency caches via `POST /api/access-log/offline-sync`) is recorded in `access_logs` and visible to the patient at `/access-log`.
+## What is Life-Link?
 
-### 3. AI Medical Chat with Hybrid RAG & Voice Controls
-- **Python FastAPI + ChromaDB RAG Service (`rag_service/`):** Splits uploaded medical PDFs into overlapping chunks, embeds them (384-dim via `gemini-embedding-001` in cloud or `all-MiniLM-L6-v2` locally), and retrieves patient-scoped matches with page citations (`health_id` filtered).
-- **Personal Data Gating:** Private medical profiles and document chunks are retrieved and cited only when the user explicitly asks about their own health data or uploaded records—never during general health or news discussions.
-- **Resilient LLM Fallbacks (`POST /api/chat`):** Streams from the Python RAG service first and seamlessly falls back to direct Gemini or Groq (`GROQ_API_KEY`) if the RAG microservice is unavailable.
-- **Voice Input & Read-Aloud:** Includes a microphone dictation button (`Web Speech API` with automatic `MediaRecorder` -> `POST /api/chat/transcribe` Groq Whisper / Gemini fallback) and a **Listen / Stop** Text-to-Speech button (`SpeechSynthesis`) on assistant responses.
-- **Persistent Threads & Archiving:** Chat sessions and messages sync to PostgreSQL/SQLite (`chat_threads`, `chat_messages`), with GPT-style **Archive** and `"Archive instead?"` delete confirmation plus an **Archived Chats** manager inside Settings.
+**Life-Link** is a full-stack digital emergency health identity and personal medical AI platform built across three coordinated services: a **React + Vite** client, an **Express (Node.js)** core API, and a **Python FastAPI + ChromaDB** Retrieval-Augmented Generation (RAG) microservice.
 
-### 4. Encrypted Document & Photo Vault (`HealthDataModal`)
-- Upload PDFs and diagnostic images (up to 25 MB) stored securely in **Cloudflare R2** (`@aws-sdk/client-s3`) with 15-minute presigned view/download URLs, plus **Cloudinary** support for profile document and medication photos.
-- Uploaded PDFs are automatically text-extracted (`pdf-parse`) and indexed into ChromaDB for semantic search.
+Every patient receives a unique portable Health ID (`LL-XXXXX`) and scannable QR code backed by **AES-256-GCM** encrypted clinical records and cloud-hosted PDFs/scans. Only **verified doctors** (authenticated with optional TOTP MFA) can unlock a patient's emergency records during timed 30-minute sessions, and every lookup is automatically written to the patient's transparent audit log.
 
-### 5. Live Health News & Advisories
-- `GET /api/news` aggregates live clinical and public health feeds from **BBC Health**, **The New York Times Health**, **KFF Health News**, **NPR Health**, **News-Medical**, **World Health Organization (WHO)**, and **MedlinePlus (NIH)** with 30-minute caching (`?refresh=1` to bypass), publisher `og:image` enrichment, alternating horizontal image cards, category filters, search, and one-click **"Discuss with Life-Link"**.
-
-### 6. Multiplayer Health Room (`/health-room`)
-- Create or join wellness challenge rooms with a 6-character invite code (supports solo 1-player rooms up to multi-player challenges).
-- Evaluates disclosed lifestyle habits, vitals, and live city AQI (`backend/healthScoring.js`) to compute private score breakdowns and shared leaderboard ranks while keeping sensitive medical records hidden from other participants.
+> [!IMPORTANT]
+> **Privacy by Design:** Personal medical histories, allergies, medications, and uploaded PDFs remain strictly gated. In AI chat, personal records are retrieved only when the user explicitly asks about their own health data or documents; in multiplayer **Health Rooms**, only display names, ranks, and wellness scores are shared on leaderboards.
 
 ---
 
-## Architecture & Tech Stack
+## Features
 
-| Layer | Technologies | Directory |
-| :--- | :--- | :--- |
-| **Frontend** | React 18, Vite 5, React Router 6, Axios, `qrcode.react` | [`frontend/`](./frontend) |
-| **Backend API** | Node.js (>=22.13), Express 4, JWT, `bcryptjs`, `otplib`, Multer, `pdf-parse`, Nodemailer | [`backend/`](./backend) |
-| **Database** | PostgreSQL (**Neon**) in production (`pg`), `node:sqlite` fallback locally | [`backend/database.js`](./backend/database.js), [`backend/schema.postgres.sql`](./backend/schema.postgres.sql) |
-| **Object & Media Storage** | Cloudflare R2 (S3 API) & Cloudinary | [`backend/r2Storage.js`](./backend/r2Storage.js) |
-| **RAG Microservice** | Python FastAPI, Uvicorn, ChromaDB, Gemini Embeddings (`gemini-embedding-001`), LangChain Splitters, `pypdf` | [`rag_service/`](./rag_service) |
+| | Feature | Details |
+|---|---|---|
+| 🪪 | **Portable Health ID & QR Card** | Every signup generates a unique `LL-XXXXX` Health ID (`UNIQUE` in DB) and an emergency QR code linking directly to `/doctor/portal?healthId=LL-XXXXX` |
+| 🔐 | **AES-256-GCM Field Encryption** | All sensitive profile data (blood group, allergies, medications, conditions, surgeries, emergency contacts, vitals, lifestyle) is encrypted at rest in PostgreSQL/SQLite via `cryptoUtils.js` |
+| 📋 | **Two-Step Voluntary Onboarding** | `/register` creates the account and Health ID first, then routes to `/edit-profile` with a **"Skip & Fill Later"** option |
+| 🩺 | **Verified Doctor Portal + TOTP MFA** | Doctors register separately with license, hospital, specialization, and verification code (or admin approval), plus optional authenticator-app 2FA (`otplib`) and 30-minute patient sessions |
+| 📜 | **Automatic Access Audit Log** | Every doctor lookup (online or synced from offline scans via `/api/access-log/offline-sync`) logs doctor credentials, hospital, timestamp, and reason on `/access-log` |
+| 🧠 | **Hybrid Python RAG Microservice** | `rag_service/` extracts PDF pages, splits text into overlapping 600-char chunks, embeds them (`gemini-embedding-001` 384-dim in cloud or `all-MiniLM-L6-v2` locally), and searches ChromaDB scoped strictly by `health_id` |
+| 🛡️ | **Personal Query Gating** | General health questions and **"Discuss with Life-Link"** news prompts never leak or attach private medical data or uploaded document citations |
+| 🔧 | **Gemini Function / Tool Calling** | Native tool support inside `rag_service/tool.py`: `get_current_time`, `get_city_weather`, `search_knowledge_base`, `check_drug_interaction`, and `calculate_bmi` |
+| ⚡ | **SSE Streaming & Multi-Provider Fallback** | `/api/chat` streams tokens in real time from Python RAG -> Direct Google Gemini -> Groq (`llama-3.3-70b-versatile`) -> deterministic local fallback |
+| 🎙️ | **Production Voice Input & Read-Aloud** | Microphone button (`Web Speech API` with automatic `MediaRecorder` -> `/api/chat/transcribe` Groq Whisper / Gemini audio fallback) plus **Listen / Stop** TTS controls (`SpeechSynthesis`) |
+| 💬 | **Persistent Cloud Chats & Archive** | Multi-thread conversations stored in `chat_threads` & `chat_messages`, always opening a fresh New Chat on login while preserving history, GPT-style 3-dots menu, **Archive**, and `"Archive instead?"` modal |
+| 📂 | **Cloudflare R2 & Cloudinary Vault** | Encrypted PDF/scan uploads up to 25 MB in Cloudflare R2 with 15-minute presigned view/download URLs, plus Cloudinary photo storage |
+| 📰 | **Live Medical News Aggregator** | `GET /api/news` pulls live feeds from BBC Health, NYTimes Health, KFF Health News, NPR Health, News-Medical, WHO, and MedlinePlus (plus optional `GNEWS_API_KEY`), with 30-min cache, `og:image` extraction, and alternating horizontal layout |
+| 🏆 | **Multiplayer Health Room Challenge** | Create or join rooms by 6-char invite code (1+ players); scores disclosed lifestyle, vitals, and live city AQI (`Open-Meteo`) deterministically + bounded LLM feedback (`-3` to `+3`) without exposing clinical records |
+| 📶 | **Offline Emergency Support** | Caches emergency cards locally (`offlineStorage.js`) and queues offline doctor audit logs for automatic background sync when connectivity returns |
 
-### Project Structure
+---
 
-```text
-life-link/
-├── frontend/                   # React + Vite SPA
-│   └── src/
-│       ├── components/         # Shared UI components (BackButton, NetworkStatusBanner, RegisterChoiceModal)
-│       ├── hooks/              # Voice dictation & TTS speech playback hooks
-│       ├── pages/              # Landing, Auth, Dashboard, EditProfile, EmergencyPage, AccessLog, HealthRoom
-│       └── utils/              # Offline storage & sync helpers
-├── backend/                    # Express API server (port 3001)
-│   ├── scripts/                # Maintenance scripts (encryption key rotation, demo cleanup)
-│   ├── server.js               # Main API routes & SSE chat streaming
-│   ├── database.js             # Neon PostgreSQL / SQLite connection & migrations
-│   ├── cryptoUtils.js          # AES-256-GCM encryption utilities
-│   ├── healthScoring.js        # Health Room scoring & live city AQI evaluator
-│   ├── newsService.js          # Live RSS & GNews health news aggregator
-│   ├── r2Storage.js            # Cloudflare R2 upload & presigned URL helpers
-│   └── ragLoader.js            # PDF text extraction & page chunking
-├── rag_service/                # Python FastAPI RAG microservice (port 8000 / $PORT)
-│   ├── main.py                 # FastAPI endpoints (/health, /chat, /chat/stream, /documents/*)
-│   ├── vector_store.py         # Lazy ChromaDB PersistentClient + Gemini/local embeddings
-│   ├── rag_engine.py           # Personal query gating, context builder & Gemini SSE streaming
-│   └── start_rag_service.sh    # Virtualenv bootstrap & Uvicorn launcher
-├── start.sh                    # Starts Python RAG, Node backend, and Vite frontend together
-├── DEPLOYMENT.md               # Render + Vercel deployment guide
-└── package.json                # Root helper scripts
+## Architecture & How It Works
+
+### 1. Full System Architecture
+
+```mermaid
+flowchart LR
+    U(["Patient / Doctor Browser"]) -->|"React 18 + Vite"| FE["Vercel Frontend"]
+    FE -->|"REST + SSE + JWT"| BE["Node.js Express Backend"]
+
+    BE -->|"AES-256 Encrypted Data"| DB[("Neon PostgreSQL / SQLite")]
+    BE -->|"PDFs & Scans"| R2[("Cloudflare R2")]
+    BE -->|"Medical Photos"| CL[("Cloudinary")]
+    BE -->|"Live RSS + og:image"| RSS["WHO, BBC, NYT, KFF, NPR, NIH"]
+    BE -->|"Geocoding & Air Quality"| AQI["Open-Meteo AQI API"]
+
+    BE -->|"HTTP via RAG_SERVICE_URL"| RAG["Python FastAPI RAG Service"]
+    RAG -->|"Vector Search by health_id"| CH[("ChromaDB")]
+    RAG -->|"384-dim Embeddings & Chat"| GEM["Google Gemini API"]
+    BE -.->|"Fallback LLM & Whisper"| LLM["Direct Gemini or Groq API"]
 ```
 
 ---
 
-## Local Development Setup
+### 2. How the AI Chat & Hybrid RAG Pipeline Works
+
+When a user sends a message (by typing or using the **Mic Voice-to-Text** button), `POST /api/chat` runs a resilient, privacy-aware pipeline:
+
+```mermaid
+flowchart TD
+    Q(["User Prompt"]) --> G{"Explicit personal health query?"}
+    G -->|"No: News or General"| GEN["Skip profile & PDF chunks"]
+    G -->|"Yes: My records, labs, meds"| PER["Include profile & trigger ChromaDB search"]
+
+    GEN --> S1
+    PER --> S1["1. Try Python RAG Service"]
+    S1 -->|"Available"| V["ChromaDB cosine search filtered by health_id"]
+    V --> T["Gemini + Function Tools stream SSE tokens"]
+    S1 -->|"Offline or Timeout"| S2["2. Direct Google Gemini API"]
+    S2 -->|"Unavailable"| S3["3. Groq Llama 3.3 API"]
+    S3 -->|"Unavailable"| S4["4. Local Deterministic Fallback"]
+```
+
+<details>
+<summary><b>Step-by-step lifecycle of an uploaded PDF & question (click to expand)</b></summary>
+
+1. **Upload & Extraction (`POST /api/documents/upload`)**: Multer accepts PDFs/images (max 25 MB), uploads the file to **Cloudflare R2**, extracts page-by-page text via `pdf-parse`, saves metadata to `patient_documents`, and forwards text to `POST /documents/index-text` on the Python RAG service.
+2. **Chunking (`text_splitter.py`)**: Text is split into overlapping chunks (`CHUNK_SIZE = 600`, `CHUNK_OVERLAP = 100`) tagged with `health_id`, `document_id`, `file_name`, `category`, and `page_number`.
+3. **Hybrid Embeddings (`vector_store.py`)**:
+   - **Cloud / Render (512 MB RAM safe)**: Uses **Google Gemini Embeddings** (`gemini-embedding-001`, `outputDimensionality = 384`) lazily without installing `torch` or `sentence-transformers`.
+   - **Local Development**: Automatically uses `SentenceTransformer("all-MiniLM-L6-v2")` when installed in `rag_service/venv`, keeping a separate collection namespace so vector spaces never clash.
+4. **Personal Data Gating (`server.js` + `rag_engine.py` + `main.py`)**: `isExplicitPersonalHealthQuery` / `is_personal_health_query` checks whether the user asked about their own records (`my allergies`, `my lab report`, etc.). Non-personal questions and **"Discuss with Life-Link"** news cards bypass profile injection and vector retrieval (`min_similarity >= 0.2`) so private data is never exposed unnecessarily.
+5. **Voice Input (`useVoiceDictation.js`) & TTS (`useSpeechPlayback.js`)**: Uses browser `SpeechRecognition` first, falling back to `MediaRecorder` -> `POST /api/chat/transcribe` (Groq Whisper `whisper-large-v3-turbo` or Gemini audio) for unsupported browsers like Firefox. AI replies include a **Listen / Stop** control powered by `window.speechSynthesis`.
+
+</details>
+
+---
+
+### 3. How Doctor Access & QR Verification Work
+
+```mermaid
+sequenceDiagram
+    participant P as Patient
+    participant QR as QR / Health ID
+    participant D as Verified Doctor Portal
+    participant API as Node.js Backend
+    participant DB as PostgreSQL / R2
+
+    P->>QR: Shares QR code (/doctor/portal?healthId=LL-XXXXX)
+    D->>API: Doctor logs in with optional TOTP MFA
+    D->>API: POST /api/doctor/patient/:healthId/access
+    API->>DB: Verify doctor verification_status is verified
+    API->>DB: Insert doctor snapshot & timestamp into access_logs
+    API->>DB: Create 30-min session in doctor_patient_sessions
+    API-->>D: Return decrypted emergency summary & presigned R2 URLs
+    P->>API: GET /api/access-log (Views who accessed & when)
+```
+
+---
+
+### 4. How Health Room Multiplayer Scoring Works
+
+1. A patient creates a challenge room (`/health-room`) choosing 1–8 players and receives a unique 6-character code (`health_rooms`), automatically joining as Member #1.
+2. When started (`POST /api/health-rooms/:code/start`), `backend/healthScoring.js` fetches live city air quality via **Open-Meteo** (`fetchCityAverageAqi`) for each member's saved city.
+3. Each participant is scored deterministically from their voluntarily entered vitals, sleep, exercise, hydration, diet, checkup recency, and live AQI (`computeDeterministicHealthScore`), with a bounded qualitative LLM adjustment (`-3` to `+3`).
+4. Only **display names, ranks, and total scores** appear on the shared leaderboard; detailed category breakdowns and AI insights remain strictly private per user (`myPrivateBreakdown`).
+
+---
+
+## Project Structure
+
+```text
+life-link/
+├── frontend/                              # React 18 + Vite SPA (deployed on Vercel)
+│   └── src/
+│       ├── api.js                         # Axios instance bound to VITE_API_URL
+│       ├── App.jsx                        # Auth state, offline sync banner & routes
+│       ├── components/
+│       │   ├── BackButton/                # Shared in-page navigation back button
+│       │   ├── NetworkStatusBanner/       # Online/offline sync indicator
+│       │   └── RegisterChoiceModal/       # Patient vs Doctor signup chooser
+│       ├── hooks/
+│       │   ├── useVoiceDictation.js       # Web Speech API + MediaRecorder fallback hook
+│       │   └── useSpeechPlayback.js       # Browser SpeechSynthesis TTS hook
+│       ├── pages/
+│       │   ├── LandingPage/               # Hero, features, emergency snapshot, testimonials, FAQs, visitor counter
+│       │   ├── LoginPage/                 # Unified login + ForgotPasswordPage + ResetPasswordPage
+│       │   ├── RegisterPage/              # Step 1 patient signup -> redirects to /edit-profile
+│       │   ├── EditProfilePage/           # Clinical, lifestyle, vitals & photo upload editor
+│       │   ├── DashboardPage/             # Chat workspace, voice capsule, News tab, HealthDataModal, SettingsModal
+│       │   ├── EmergencyPage/             # Doctor Portal (/doctor/portal) + MFA setup + DoctorProfileModal
+│       │   ├── AccessLogPage/             # Patient audit log cards & doctor credential modal
+│       │   ├── HealthRoomPage/            # Multiplayer wellness room lobby & leaderboard
+│       │   └── DoctorRegisterPage/        # Doctor credential & verification signup
+│       └── utils/
+│           └── offlineStorage.js          # Local emergency card & doctor offline log queue
+│
+├── backend/                               # Express API Server (port 3001, deployed on Render)
+│   ├── server.js                          # Auth, AI chat SSE, voice transcribe, profiles, rooms, audit logs
+│   ├── database.js                        # Neon PostgreSQL pool + SQLite fallback & auto-migrations
+│   ├── schema.postgres.sql                # Canonical 12-table PostgreSQL schema
+│   ├── cryptoUtils.js                     # Strict AES-256-GCM encrypt/decrypt helpers
+│   ├── healthScoring.js                   # Deterministic + Open-Meteo AQI + LLM Health Room scorer
+│   ├── newsService.js                     # 7-feed RSS + GNews aggregator, og:image scraper, 30-min cache
+│   ├── r2Storage.js                       # Cloudflare R2 S3 upload & 15-min presigned URLs
+│   ├── ragLoader.js                       # PDF text extractor & fallback handler
+│   └── scripts/
+│       ├── migrateEncryptionKey.js        # Re-encrypts existing DB profiles onto a new ENCRYPTION_KEY
+│       └── cleanupDemoDoctors.js          # One-time cleanup utility for legacy seeded demo rows
+│
+├── rag_service/                           # Python FastAPI RAG Microservice (port 8000 / $PORT)
+│   ├── main.py                            # /health, /stats, /query, /chat, /chat/stream, /documents/*
+│   ├── config.py                          # Cloud/Render PORT & HOST detection + RAG settings
+│   ├── vector_store.py                    # Lazy ChromaDB PersistentClient + Gemini / local embeddings
+│   ├── rag_engine.py                      # Personal query gating, context builder & Gemini SSE streaming
+│   ├── rag.py                             # ContextVar-scoped patient search wrapper for tool calls
+│   ├── tool.py                            # Gemini function tools (time, weather, drug check, BMI, KB)
+│   ├── text_splitter.py                   # Recursive chunker preserving page metadata
+│   ├── document_loader.py                 # pypdf text extractor & sanitizer
+│   ├── requirements.txt                   # Lightweight deps (FastAPI, ChromaDB, httpx, pypdf, numpy)
+│   └── start_rag_service.sh               # Local/cloud Uvicorn startup wrapper
+│
+├── start.sh                               # All-in-one local dev launcher (ports 8000, 3001, 5173)
+├── DEPLOYMENT.md                          # Render + Vercel + Neon deployment walkthrough
+└── package.json                           # Root convenience scripts (start, rag, backend, frontend)
+```
+
+---
+
+## Database Schema
+
+Backed by **Neon PostgreSQL** in production ([`schema.postgres.sql`](./backend/schema.postgres.sql)) with automatic parity in **SQLite** ([`database.js`](./backend/database.js)) for zero-setup local testing:
+
+| Table | Purpose |
+|---|---|
+| `users` | Patient accounts (`name`, `email`, `password_hash`, unique `health_id`) |
+| `doctors` | Doctor accounts, hospital, specialization, verification status, TOTP `mfa_secret`, practice metadata |
+| `profiles` | AES-256-GCM encrypted clinical records, vitals, lifestyle fields, document & medication image arrays |
+| `patient_documents` | Metadata and extracted text for PDFs/scans stored in Cloudflare R2 (`rag_status`) |
+| `access_logs` | Timestamped doctor audit snapshots (`doctor_license`, hospital, reason) per `health_id` |
+| `doctor_patient_sessions` | Active 30-minute doctor emergency lookup sessions |
+| `chat_threads` | Patient chat thread headers & `is_archived` flag |
+| `chat_messages` | Persisted user/assistant messages, referenced record chips, and RAG citations |
+| `health_rooms` | Multiplayer room metadata (`room_code`, `max_members`, `status`) |
+| `health_room_members` | Member ranks, scores, AQI snapshots, and encrypted/private score breakdowns |
+| `password_reset_tokens` | Expiring single-use reset tokens for patient accounts |
+| `site_stats` | Global persistent counters (`total_visitors`) |
+
+---
+
+## API Overview
+
+| Group | Key Endpoints |
+|---|---|
+| **Auth & Security** | `POST /api/register`, `POST /api/login`, `POST /api/forgot-password`, `POST /api/reset-password`, `POST /api/doctors/register`, `POST /api/doctors/login`, `POST /api/doctors/mfa/*` |
+| **Patient Profile** | `GET /api/profile`, `POST /api/profile`, `POST /api/upload-image` |
+| **Cloud Documents (R2)** | `POST /api/documents/upload`, `GET /api/documents`, `GET /api/documents/:id/view`, `GET /api/documents/:id/download`, `DELETE /api/documents/:id` |
+| **AI Chat, Voice & History** | `POST /api/chat` (SSE or JSON), `POST /api/chat/transcribe`, `GET/POST /api/chats`, `PUT /api/chats/:id/title`, `PATCH /api/chats/:id/archive`, `DELETE /api/chats/:id`, `POST /api/chats/:id/messages` |
+| **Medical News & Visitors** | `GET /api/news` (`?refresh=1`), `GET /api/visitors`, `POST /api/visitors/increment` |
+| **Doctor Portal & Audit** | `POST /api/doctor/patient/:healthId/access`, `GET /api/doctor/patient/:healthId`, `GET /api/emergency/:healthId`, `GET /api/doctor/patient/:healthId/documents`, `GET /api/access-log`, `POST /api/access-log/offline-sync` |
+| **Health Room** | `GET /api/health-rooms`, `POST /api/health-rooms`, `GET /api/health-rooms/:code`, `POST /api/health-rooms/:code/join`, `POST /api/health-rooms/:code/start` |
+| **Python RAG (`rag_service`)** | `GET /health`, `GET /stats`, `POST /documents/index-text`, `POST /documents/index-file`, `POST /documents/delete`, `POST /query`, `POST /chat`, `POST /chat/stream` |
+
+---
+
+## Getting Started Locally
 
 ### Prerequisites
-- **Node.js** `>= 22.13.0` (required for built-in `node:sqlite` and `FormData`/`fetch`)
-- **Python** `3.10+`
-- **npm**
+- **Node.js `>= 22.13.0`** (uses built-in `node:sqlite`, `fetch`, and `FormData`)
+- **Python `3.10+`** & **npm**
 
-### 1. Clone & Install Dependencies
+### 1. Clone & Install
 
 ```bash
 git clone https://github.com/Ravikant-1965/Life-Link.git
 cd Life-Link
 
-# Install backend dependencies
 cd backend && npm install
-
-# Install frontend dependencies
 cd ../frontend && npm install
 
-# (Optional) Create Python venv and install RAG dependencies
 cd ../rag_service
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
@@ -114,67 +263,69 @@ python3 -m venv venv
 
 ### 2. Configure Environment Variables
 
-Copy [backend/.env.example](./backend/.env.example) to `backend/.env` and fill in your values:
+Create `backend/.env` from [`backend/.env.example`](./backend/.env.example):
 
 ```bash
 cp backend/.env.example backend/.env
 ```
 
-Generate strong secrets for `JWT_SECRET` and `ENCRYPTION_KEY`:
+Generate random 32-byte hex keys for `ENCRYPTION_KEY` and `JWT_SECRET`:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Important `backend/.env` variables:
-- `ENCRYPTION_KEY` *(required)* — AES-256 secret used for medical record encryption. Server startup requires this key.
-- `JWT_SECRET` *(required in production)* — Secret used to sign patient & doctor JWTs.
-- `DATABASE_URL` *(optional locally, recommended in production)* — Neon/PostgreSQL connection string; omit to use local SQLite (`DATABASE_PATH=./lifelink.db`).
-- `GEMINI_API_KEY` — Enables AI chat streaming, voice transcription fallback, and Health Room insights.
-- `GROQ_API_KEY` — Optional Groq fallback for chat (`llama-3.3-70b-versatile`) and Whisper speech transcription (`whisper-large-v3-turbo`).
-- `RAG_SERVICE_URL` — URL of the Python RAG service (defaults to `http://127.0.0.1:8000`).
-- `DOCTOR_VERIFICATION_CODE` & `ADMIN_REVIEW_KEY` — Used for verifying doctor accounts.
-- `CORS_ORIGINS` & `FRONTEND_URL` — Allowed frontend origin(s), e.g., `http://localhost:5173`.
-- Cloudflare R2 / Cloudinary / SMTP / `GNEWS_API_KEY` variables as needed.
+Key environment variables in `backend/.env`:
 
-### 3. Run Locally
+| Variable | Required | Description |
+|---|---|---|
+| `ENCRYPTION_KEY` | **Yes** | Secret used for AES-256-GCM medical data encryption (server refuses to start if unset) |
+| `JWT_SECRET` | **Yes (prod)** | Signs 7-day patient & doctor auth tokens |
+| `DATABASE_URL` | Prod | Neon PostgreSQL connection string; omit locally to auto-use SQLite (`./lifelink.db`) |
+| `GEMINI_API_KEY` | Recommended | Powers AI chat, tool calls, Health Room insights, and `gemini-embedding-001` vectors |
+| `GROQ_API_KEY` | Optional | Enables Groq fallback chat (`llama-3.3-70b-versatile`) and Whisper speech transcription |
+| `RAG_SERVICE_URL` | Optional | Python RAG base URL (defaults locally to `http://127.0.0.1:8000`) |
+| `DOCTOR_VERIFICATION_CODE` | Optional | Code allowing doctors to self-verify during `/doctor/register` |
+| `ADMIN_REVIEW_KEY` | Optional | Key for `/api/admin/doctors` verification endpoints |
+| `CORS_ORIGINS` / `FRONTEND_URL` | Prod | Allowed frontend origin(s), e.g., `http://localhost:5173` or Vercel URL |
+| `R2_*` / `CLOUDINARY_*` / `SMTP_*` / `GNEWS_API_KEY` | Optional | Cloudflare R2 bucket credentials, Cloudinary photos, email reset SMTP, GNews API |
 
-Start all three services (Python RAG on `8000`, Node backend on `3001`, Vite frontend on `5173`) at once:
+### 3. Run the Full Stack
+
+Launch Python RAG (`:8000`), Express backend (`:3001`), and Vite frontend (`:5173`) together:
 
 ```bash
 npm start
 ```
 
-Or run them individually in separate terminals:
+Or run each service individually:
 
 ```bash
-npm run rag       # Python RAG service (port 8000)
-npm run backend   # Express API with nodemon (port 3001)
-npm run frontend  # Vite React dev server (port 5173)
+npm run rag       # Python FastAPI RAG microservice
+npm run backend   # Node.js Express API (nodemon)
+npm run frontend  # React + Vite dev server
 ```
 
 ---
 
-## Maintenance Scripts
+## Maintenance Scripts & Deployment
 
-- **Rotate `ENCRYPTION_KEY` for existing encrypted `profiles` rows:**
+- **Rotate `ENCRYPTION_KEY` on existing database profiles:**
   ```bash
   OLD_ENCRYPTION_KEY="<previous-key>" node backend/scripts/migrateEncryptionKey.js
   ```
-- **Remove seeded demo doctors/logs (if migrating an older database):**
+- **Remove legacy seeded demo doctors/logs (if upgrading an older DB):**
   ```bash
   node backend/scripts/cleanupDemoDoctors.js
   ```
 
----
+For cloud hosting instructions (Vercel Frontend + Render Node Backend + Render Python RAG + Neon PostgreSQL), see [`DEPLOYMENT.md`](./DEPLOYMENT.md).
 
-## Deployment
+<details>
+<summary><b>Render Web Service configuration cheat-sheet</b></summary>
 
-See [DEPLOYMENT.md](./DEPLOYMENT.md) for step-by-step instructions on deploying the **Node.js backend** and **Python `rag_service`** to Render alongside the **React frontend** on Vercel and **Neon PostgreSQL**.
+- **Service 1 — Node Backend (`backend`):** Root Directory `backend`, Build `npm ci`, Start `npm start`, Health Check `/api/health`. Set `ENCRYPTION_KEY`, `JWT_SECRET`, `DATABASE_URL`, `GEMINI_API_KEY`, `CORS_ORIGINS`, and `RAG_SERVICE_URL=https://<your-rag-service>.onrender.com`.
+- **Service 2 — Python RAG (`rag_service`):** Root Directory `rag_service`, Build `pip install -r requirements.txt`, Start `uvicorn main:app --host 0.0.0.0 --port $PORT`, Health Check `/health`. Set `GEMINI_API_KEY`.
+- **Frontend (Vercel):** Root Directory `frontend`, Build `npm run build`, Output `dist`, Environment Variable `VITE_API_URL=https://<your-node-backend>.onrender.com`.
 
-### Summary of Render Settings for `rag_service`
-- **Root Directory:** `rag_service`
-- **Build Command:** `pip install -r requirements.txt`
-- **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
-- **Health Check Path:** `/health`
-- **Environment Variable:** `GEMINI_API_KEY` (and set `RAG_SERVICE_URL` on the Node.js service to your deployed `rag_service` URL)
+</details>
