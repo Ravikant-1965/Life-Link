@@ -23,3 +23,5 @@ RAG_EMBEDDING_BACKEND = os.getenv("RAG_EMBEDDING_BACKEND", "auto").strip().lower
 COLLECTION_NAME = os.getenv("RAG_COLLECTION_NAME", "lifelink_medical_records")
 CHUNK_SIZE = int(os.getenv("RAG_CHUNK_SIZE", "600"))
 CHUNK_OVERLAP = int(os.getenv("RAG_CHUNK_OVERLAP", "100"))
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+RAG_STORE_BACKEND = os.getenv("RAG_STORE_BACKEND", "auto").strip().lower()

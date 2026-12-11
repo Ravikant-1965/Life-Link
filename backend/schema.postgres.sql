@@ -181,3 +181,21 @@ CREATE TABLE IF NOT EXISTS health_room_members (
 CREATE INDEX IF NOT EXISTS idx_health_rooms_code ON health_rooms(room_code);
 CREATE INDEX IF NOT EXISTS idx_health_room_members_room_id ON health_room_members(room_id);
 CREATE INDEX IF NOT EXISTS idx_health_room_members_user_id ON health_room_members(user_id);
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    chunk_id     TEXT PRIMARY KEY,
+    document_id  INTEGER NOT NULL REFERENCES patient_documents(id) ON DELETE CASCADE,
+    health_id    TEXT NOT NULL,
+    file_name    TEXT NOT NULL,
+    category     TEXT DEFAULT 'General',
+    page_number  INTEGER DEFAULT 1,
+    chunk_index  INTEGER DEFAULT 1,
+    content      TEXT NOT NULL,
+    embedding    vector(384) NOT NULL,
+    created_at   TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_health_id ON document_chunks(health_id);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_hnsw ON document_chunks USING hnsw (embedding vector_cosine_ops);
